@@ -14,7 +14,7 @@ Detect repeated failed SSH authentications from a protected host's log, connect 
 - One alert per failure burst, with timestamps, source, target, transition explanation, and time to detect.
 - Visible expiration and capacity-eviction counters; capture loss is reported as unknown for offline PCAPs.
 - CLI JSON output, optional SQLite evidence storage, local desktop investigation dashboard, and manifest-based evaluation.
-- Dashboard metrics, searchable alerts, a readable evidence timeline, advanced detector controls, and replay JSON export. See the [UI guide](UI.md).
+- A five-page desktop console with Dashboard, Reports, Correlation, Alerts, and Settings; searchable alert evidence, trend charts, detector controls, and replay JSON export. See the [UI guide](UI.md).
 
 ## Current limits
 

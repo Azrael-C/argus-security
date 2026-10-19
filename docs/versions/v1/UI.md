@@ -1,27 +1,39 @@
 # Version 1 investigation UI
 
-ARGUS v1 uses a local PySide6 desktop dashboard for offline EVE-NG evidence replay. The layout puts replay inputs and detector settings on the left, then metrics, graphs, an alert table, and a scrollable list of all alert evidence on the right. The [GitHub `llm-ui` topic](https://github.com/topics/llm-ui) informed the initial visual hierarchy. A user-supplied Claude window shell prompted structured evidence, sorting, keyboard shortcuts, and an optional light theme. ManageEngine EventLog Analyzer's [dashboard](https://www.manageengine.com/products/eventlog/help/user-interface/user-interface-tabs-eventlog-analyzer.html) and [log search](https://www.manageengine.com/products/eventlog/help/search-log/eventlog-analyzer-how-to-search-logs.html) documentation informed the event graphs, alert search, and attack filter. ARGUS uses its own implementation and visual style. The repository's [design rules](../../../DESIGN.md) record the resulting choices.
+ARGUS v1 uses a local PySide6 console for offline EVE-NG evidence replay. The five user-provided EventLog Analyzer screenshots informed the light workspace, dark navigation bar, compact metric strip, contextual sidebars, charts, and full-width event tables. Its [dashboard](https://www.manageengine.com/products/eventlog/help/user-interface/user-interface-tabs-eventlog-analyzer.html) and [log search](https://www.manageengine.com/products/eventlog/help/search-log/eventlog-analyzer-how-to-search-logs.html) documentation provided additional reference for event summaries and filters. The controls below use ARGUS's own SSH replay data and detection rule.
+
+## Pages
+
+| Page | V1 content |
+| --- | --- |
+| Dashboard | Replay totals, UTC alert trend, top source IPs, recent alerts, attack types, and run health. |
+| Reports | All-event trend, source activity, or attack-type breakdown above a sortable event summary. The source dropdown narrows both chart and table. |
+| Correlation | Failed-authentication evidence trend and a detection history for the SSH brute-force rule. |
+| Alerts | Severity totals, scoped text search, attack dropdown, sortable alert table, and a scrollable evidence card for every retained alert. |
+| Settings | Evidence paths, protected host and log time settings, plus the threshold, time window, quiet period, state lifetime, capacity, and SSH port. |
+
+The top bar has no ARGUS logo or title. It keeps **Run replay** available from every page. A result can be exported from the secondary bar. The default light theme follows the supplied screenshots; an optional dark mode remains available.
 
 ## Analyst workflow
 
-1. Choose a PCAP, an OpenSSH authentication log, or both; set the protected host, log year, and timezone.
-2. Set the failure threshold. Expand advanced settings to tune the time window, quiet period, state lifetime, capacity, or SSH port.
-3. Run the replay. The cards show alerts, failed logins, SSH SYN observations, and state evictions.
-4. Read the UTC activity and attack-type graphs alongside the sortable alert table. Search across all alert fields, or narrow the search to source, target, rule, or explanation. Use the attack dropdown to show one rule. The graphs, table, and evidence list update together.
-5. Scroll through all retained alerts for the explanation, flow, severity, failure count, SSH SYN observation, detection latency, and every authentication timestamp.
-6. Export replay JSON for review or manifest evaluation. The export follows the CLI result schema, including `alerts_truncated` when only the latest 500 alerts remain in memory.
+1. Open **Settings → Evidence sources** and choose a PCAP, an OpenSSH log, or both. Set the protected host, log year, and timezone.
+2. Open **Settings → Detection rule** to tune the SSH failure-burst rule if needed, then run the replay.
+3. Review the Dashboard, Reports, and Correlation pages for counts, trends, source activity, and detection history.
+4. Open Alerts to search all fields or narrow to source, target, rule, or explanation. Choose an attack type to filter the table and evidence list together. Every retained alert has its own explanation and failure timestamps; no row selection is needed.
+5. Export replay JSON for review or manifest evaluation. The export follows the CLI schema, including `alerts_truncated` when only the latest 500 alerts remain in memory.
 
-The theme button switches between dark and light palettes. `F5` starts replay, `Ctrl+F` focuses alert search, and `Ctrl+E` exports the current result.
-At compact window widths, the rule and target columns move out of the table; every evidence card still shows its attack type and source-to-target flow. The visible window contains no ARGUS logo or title.
+`F5` starts replay, `Ctrl+F` opens Alerts and focuses search, and `Ctrl+E` exports the current result. Offline PCAP capture loss remains explicitly unknown. The console shows replay findings; it does not claim live capture or traffic blocking.
 
-The run-health line reports packet count, accepted logins, expired states, and peak memory when available. Offline PCAP capture loss is explicitly unknown. The dashboard does not claim traffic blocking or live capture.
+## Previews and validation
 
-## Preview and validation
+![Dashboard after synthetic replay](gui-preview.png)
 
-![ARGUS v1 desktop dashboard after synthetic replay](gui-preview.png)
+![Reports after synthetic replay](gui-preview-reports.png)
 
-![ARGUS v1 light theme after synthetic replay](gui-preview-light.png)
+![Correlation after synthetic replay](gui-preview-correlation.png)
 
-![ARGUS v1 compact investigation view](gui-preview-compact.png)
+![Alerts after synthetic replay](gui-preview-alerts.png)
 
-The previews use a synthetic PCAP and SSH log. An offscreen GUI smoke check verified replay, all-alert evidence, chart updates, scoped search, the attack dropdown, sorting, theme switching, compact layout, and JSON export. Actual EVE-NG testing is still pending in [RESULTS.md](RESULTS.md).
+![Evidence settings after synthetic replay](gui-preview-settings.png)
+
+The [dark dashboard](gui-preview-dark.png), [detector settings](gui-preview-detection.png), and [compact Alerts view](gui-preview-compact.png) were also rendered. The previews use a synthetic PCAP and SSH log. An offscreen GUI smoke check exercised all five pages, replay, chart data, source and attack filters, scoped search, the evidence list, themes, compact layout, and JSON export. Actual EVE-NG testing is still pending in [RESULTS.md](RESULTS.md).

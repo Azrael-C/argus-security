@@ -1,39 +1,40 @@
 # ARGUS interface design
 
-ARGUS is an offline investigation tool. Its first screen should answer three questions quickly: what evidence was replayed, what was detected, and why an alert fired. Preserve space for a real alert table and a complete evidence timeline. Treat data labels, empty states, and unknown measurements as part of the design.
+ARGUS is an offline investigation console. Its first screen should answer what evidence was replayed, what was detected, and where to inspect each alert. The desktop layout follows the hierarchy in the user-provided EventLog Analyzer screenshots while presenting the data supported by the v1 SSH detector.
 
 ## Layout
 
-- Window target: 1280 × 840 px; minimum supported: 1040 × 690 px.
-- Evidence and detection controls occupy a 340 px sidebar. The findings area uses the remaining width, with an 18 px column gap and 22 px outer margin.
-- Four compact metrics precede two graphs: alert activity over UTC time and counts by attack type. Both reflect the current filters.
-- The vertical splitter lets the analyst allocate space between the sortable alert table and a scrollable list of every retained alert. Each evidence card shows the attack, flow, explanation, and failure timestamps without row selection.
+- Target window: 1280 × 840 px; minimum supported: 1040 × 690 px.
+- A 48 px dark top bar holds Dashboard, Reports, Correlation, Alerts, and Settings. A narrow secondary bar shows the current location, replay state, and JSON export.
+- Dashboard presents four compact totals followed by a three-panel row: trend, top sources, and recent alerts. A second row contains attack types and replay health.
+- Reports, Correlation, and Settings use a 198 px contextual left rail. Their main panels combine focused charts, tables, or forms.
+- Alerts uses the full width for severity totals, search controls, a sortable table, and a scrollable evidence list. All retained evidence cards remain available without table selection.
+- The visible window has no ARGUS logo or title. The functional context label in the top bar reads “Offline / EVE-NG.”
 
 ## Visual tokens
 
-| Token | Dark | Light | Use |
+| Token | Light | Dark | Use |
 | --- | --- | --- | --- |
-| Canvas | `#080f1d` | `#f2f4f7` | Window background |
-| Surface | `#111c2d` | `#ffffff` | Sidebar and investigation panels |
-| Main text | `#e8f0fa` | `#1d2834` | Reading text |
-| Muted text | `#8fa3bf` | `#60778d` | Captions and supporting information |
-| Accent | `#37c5da` | `#1b9db1` | Primary action and replay progress |
-| High severity | `#ffb77b` | `#a53d2d` | Severity text, alongside its label |
+| Canvas | `#f5f7f8` | `#111b22` | Main workspace |
+| Navigation | `#3c4c54` | `#283a43` | Top bar |
+| Surface | `#ffffff` | `#1b2b34` | Panels and cards |
+| Table header | `#596a72` | `#415762` | Column labels |
+| Primary action | `#77bc49` | `#77bc49` | Run replay and active navigation cue |
+| Chart line | `#2499c6` | `#65c8e8` | UTC trends |
+| High severity | `#d35149` | `#e67b70` | Severity text, alongside its label |
 
-Use Segoe UI with Noto Sans fallback. Section titles are 17 px, body and status text 11–12 px, and small labels 10–11 px. The window has no visible logo or ARGUS title. Panel corners are 13 px; control corners are 7 px. Keep 11–18 px between related blocks and avoid decorative motion that competes with alert data.
+Use Segoe UI with Noto Sans fallback. Page titles are 21 px, panel titles 14 px, and dense data labels 10–11 px. Keep table rows and cards readable before adding decorative elements.
 
 ## Interaction rules
 
-- Ready, analyzing, complete, and failed states must be distinguishable in words. Show an indeterminate progress line only while replay runs.
-- Severity always has a text label; never rely on color alone. Focused fields have a visible accent border.
-- The alert table sorts by actual values: UTC time, severity rank, numeric IP addresses, failure count, and SSH SYN presence. Search spans all alert fields by default, with a menu for source, target, rule, or explanation; a separate dropdown filters attack rules.
-- Apply both filters to the table, graphs, and evidence list. State the visible alert count and provide a clear no-match state.
-- At widths below 1140 px, hide the rule and target table columns to keep the alert row visible. Both remain in each evidence card.
-- `F5` starts replay, `Ctrl+F` focuses alert search, and `Ctrl+E` exports the current result.
-- Preserve the replay result schema when exporting. Show capture loss as unknown for offline PCAPs.
-- Keep the protected host, log year, timezone, and threshold visible. Put lower-frequency detector tuning behind the advanced disclosure.
-- Keep the Run replay action fixed at the bottom of the sidebar while advanced settings scroll above it.
+- Navigation changes pages while retaining the current replay result and filter state. Run replay is available from every page.
+- Ready, analyzing, complete, and failed states are stated in words. Show an indeterminate progress line only during replay.
+- Dashboard graphs summarize the replay. Reports can narrow to a source. Alerts search can narrow by field and attack rule; its table and evidence list update together.
+- The alert and report tables sort by actual UTC time, severity, numeric IP address, and counts. Severity has a text label as well as color.
+- The evidence list includes the attack, source-to-target flow, explanation, SSH SYN observation, latency, and all failure timestamps for each retained alert.
+- `F5` starts replay, `Ctrl+F` opens Alerts and focuses search, and `Ctrl+E` exports the result.
+- Preserve the replay result schema on export. Show capture loss as unknown for offline PCAPs.
 
 ## Review loop
 
-Render both themes at target size and the dark theme at minimum size. Inspect the actual screenshot for clipped fields, unreadable controls, and misleading state. Exercise replay, evidence-list visibility, chart updates, scoped search, attack filtering, sorting, theme switching, and export with the synthetic fixture. Record the result in [v1 validation](docs/versions/v1/RESULTS.md). EVE-NG validation remains a separate gate.
+Render the light theme at target size across all five pages, the dark Dashboard, and the compact Alerts page. Inspect the screenshots for clipping, unreadable controls, misleading empty states, and correct chart labels. Exercise replay, navigation, scoped search, source and attack filters, sorting, theme switching, and export with synthetic evidence. Record the outcome in [v1 validation](docs/versions/v1/RESULTS.md). EVE-NG validation remains a separate gate.
