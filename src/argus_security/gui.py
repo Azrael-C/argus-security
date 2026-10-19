@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import json
 import ipaddress
+from collections import Counter
 from datetime import datetime, timezone
 
-from PySide6.QtCore import Qt, QThread, Signal
-from PySide6.QtGui import QColor, QKeySequence, QShortcut
+from PySide6.QtCore import Qt, QRectF, QThread, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QComboBox,
     QFileDialog,
-    QFormLayout,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -43,8 +44,6 @@ from .replay import run_replay
 _STYLE = """
 QWidget#root { background: #080f1d; color: #e8f0fa; font-family: "Segoe UI", "Noto Sans"; }
 QLabel { color: #e8f0fa; }
-QLabel#brand { color: #e8f0fa; font-size: 21px; font-weight: 800; letter-spacing: 2px; }
-QLabel#subtitle { color: #8fa3bf; font-size: 12px; }
 QLabel#eyebrow { color: #55d5e9; font-size: 10px; font-weight: 800; letter-spacing: 1px; }
 QLabel#sectionTitle { color: #eef5ff; font-size: 17px; font-weight: 700; }
 QLabel#fieldLabel { color: #a7bad3; font-size: 11px; font-weight: 600; }
@@ -57,15 +56,22 @@ QFrame#sidebar, QFrame#surface, QFrame#metricCard {
 }
 QFrame#metricCard { background: #132136; }
 QWidget#sidebarBody { background: #111c2d; }
+QWidget#evidenceBody { background: #111c2d; }
 QLabel#metricValue { color: #f4f9ff; font-size: 27px; font-weight: 800; }
 QLabel#metricLabel { color: #a8bdd6; font-size: 11px; font-weight: 700; }
 QLabel#metricDetail { color: #7f95b1; font-size: 10px; }
-QLabel#detailValue { color: #e8f0fa; font-size: 11px; }
-QLineEdit, QSpinBox {
+QFrame#alertCard { background: #132136; border: 1px solid #2c425c; border-radius: 9px; }
+QLabel#cardTitle { color: #f4f9ff; font-size: 12px; font-weight: 750; }
+QLabel#cardMeta { color: #a8bdd6; font-size: 11px; }
+QLabel#cardEvidence { color: #dce8f5; font-size: 11px; }
+QLabel#cardTime { color: #90a9c2; font-size: 10px; }
+QLabel#severityHigh { color: #ffb77b; font-size: 10px; font-weight: 800; }
+QLabel#severityOther { color: #79dbe7; font-size: 10px; font-weight: 800; }
+QLineEdit, QSpinBox, QComboBox {
     background: #0c1728; color: #e8f0fa; border: 1px solid #31445d;
     border-radius: 7px; padding: 8px; selection-background-color: #146e81;
 }
-QLineEdit:focus, QSpinBox:focus { border-color: #51cfe2; }
+QLineEdit:focus, QSpinBox:focus, QComboBox:focus { border-color: #51cfe2; }
 QLineEdit::placeholder { color: #7389a4; }
 QPushButton { background: #1b2d44; color: #e1edf9; border: 1px solid #36506d;
               border-radius: 7px; padding: 8px 12px; font-weight: 650; }
@@ -82,6 +88,7 @@ QTableWidget { background: #101c2e; color: #e8f0fa; border: none;
                alternate-background-color: #142239; gridline-color: #26364d; }
 QTableWidget::item { padding: 7px; }
 QTableWidget::item:selected { background: #1c5368; color: #ffffff; }
+QComboBox QAbstractItemView { background: #111c2d; color: #e8f0fa; selection-background-color: #1c5368; }
 QHeaderView::section { background: #17263b; color: #9fb6ce; border: none;
                        border-bottom: 1px solid #31435b; padding: 9px; font-size: 11px;
                        font-weight: 700; }
@@ -97,8 +104,6 @@ QProgressBar::chunk { background: #37c5da; border-radius: 2px; }
 _LIGHT_STYLE = """
 QWidget#root { background: #f2f4f7; color: #1d2834; font-family: "Segoe UI", "Noto Sans"; }
 QLabel { color: #1d2834; }
-QLabel#brand { color: #172638; font-size: 21px; font-weight: 800; letter-spacing: 2px; }
-QLabel#subtitle { color: #61758b; font-size: 12px; }
 QLabel#eyebrow { color: #08778a; font-size: 10px; font-weight: 800; letter-spacing: 1px; }
 QLabel#sectionTitle { color: #172638; font-size: 17px; font-weight: 700; }
 QLabel#fieldLabel { color: #536b82; font-size: 11px; font-weight: 600; }
@@ -111,13 +116,20 @@ QFrame#sidebar, QFrame#surface, QFrame#metricCard {
 }
 QFrame#metricCard { background: #fafdff; }
 QWidget#sidebarBody { background: #ffffff; }
+QWidget#evidenceBody { background: #ffffff; }
 QLabel#metricValue { color: #172638; font-size: 27px; font-weight: 800; }
 QLabel#metricLabel { color: #49637a; font-size: 11px; font-weight: 700; }
 QLabel#metricDetail { color: #667f94; font-size: 10px; }
-QLabel#detailValue { color: #1d2834; font-size: 11px; }
-QLineEdit, QSpinBox { background: #ffffff; color: #172638; border: 1px solid #aebfcc;
+QFrame#alertCard { background: #fafdff; border: 1px solid #c8d6e1; border-radius: 9px; }
+QLabel#cardTitle { color: #172638; font-size: 12px; font-weight: 750; }
+QLabel#cardMeta { color: #506a80; font-size: 11px; }
+QLabel#cardEvidence { color: #253b4e; font-size: 11px; }
+QLabel#cardTime { color: #667f94; font-size: 10px; }
+QLabel#severityHigh { color: #a53d2d; font-size: 10px; font-weight: 800; }
+QLabel#severityOther { color: #087386; font-size: 10px; font-weight: 800; }
+QLineEdit, QSpinBox, QComboBox { background: #ffffff; color: #172638; border: 1px solid #aebfcc;
                       border-radius: 7px; padding: 8px; selection-background-color: #bce9ef; }
-QLineEdit:focus, QSpinBox:focus { border-color: #168da0; }
+QLineEdit:focus, QSpinBox:focus, QComboBox:focus { border-color: #168da0; }
 QLineEdit::placeholder { color: #7e91a2; }
 QPushButton { background: #ecf2f7; color: #203749; border: 1px solid #adbfce;
               border-radius: 7px; padding: 8px 12px; font-weight: 650; }
@@ -134,6 +146,7 @@ QTableWidget { background: #ffffff; color: #1d2834; border: none;
                alternate-background-color: #f2f6f9; gridline-color: #d6e0e8; }
 QTableWidget::item { padding: 7px; }
 QTableWidget::item:selected { background: #c8eaf0; color: #122b37; }
+QComboBox QAbstractItemView { background: #ffffff; color: #1d2834; selection-background-color: #c8eaf0; }
 QHeaderView::section { background: #edf3f7; color: #4b647a; border: none;
                        border-bottom: 1px solid #becdd9; padding: 9px; font-size: 11px;
                        font-weight: 700; }
@@ -197,15 +210,191 @@ class MetricCard(QFrame):
         box.addWidget(note)
 
 
+def _attack_name(rule: str) -> str:
+    return "SSH failure burst" if rule == "SSH_FAILURE_BURST_V1" else rule.replace("_", " ").title()
+
+
+def _evidence_time(value: str) -> str:
+    try:
+        return datetime.fromisoformat(value).astimezone(timezone.utc).strftime("%m-%d %H:%M:%S")
+    except ValueError:
+        return value
+
+
+class AlertActivityChart(QWidget):
+    """A small histogram of visible alerts over UTC time."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.alerts: tuple[Alert, ...] = ()
+        self.light = False
+        self.setMinimumHeight(65)
+        self.setAccessibleName("Visible alerts over time")
+
+    def set_data(self, alerts: tuple[Alert, ...], light: bool) -> None:
+        self.alerts = alerts
+        self.light = light
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        text_color = QColor("#506a80" if self.light else "#a8bdd6")
+        line_color = QColor("#cad5df" if self.light else "#31445d")
+        bar_color = QColor("#1b9db1" if self.light else "#37c5da")
+        painter.setPen(QPen(text_color))
+        if not self.alerts:
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "No alerts in this view")
+            return
+
+        stamps = [alert.timestamp.astimezone(timezone.utc).timestamp() for alert in self.alerts]
+        first, last = min(stamps), max(stamps)
+        bucket_count = 1 if first == last else min(8, max(2, len(stamps)))
+        counts = [0] * bucket_count
+        for stamp in stamps:
+            slot = min(bucket_count - 1, int((stamp - first) / (last - first) * bucket_count)) if first != last else 0
+            counts[slot] += 1
+
+        left, right = 15.0, float(self.width() - 15)
+        top, baseline = 13.0, float(self.height() - 25)
+        chart_height = max(8.0, baseline - top)
+        painter.setPen(QPen(line_color, 1))
+        painter.drawLine(int(left), int(baseline), int(right), int(baseline))
+        painter.setFont(QFont("Segoe UI", 8))
+        slot_width = (right - left) / bucket_count
+        for index, count in enumerate(counts):
+            if count == 0:
+                continue
+            height = max(5.0, chart_height * count / max(counts))
+            width = min(44.0, slot_width * 0.62)
+            x = left + index * slot_width + (slot_width - width) / 2
+            y = baseline - height
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(bar_color)
+            painter.drawRoundedRect(QRectF(x, y, width, height), 3, 3)
+            painter.setPen(QPen(text_color))
+            painter.drawText(QRectF(x - 8, max(0.0, y - 17), width + 16, 16), Qt.AlignmentFlag.AlignCenter, str(count))
+
+        first_text = datetime.fromtimestamp(first, timezone.utc).strftime("%m-%d %H:%M UTC")
+        last_text = datetime.fromtimestamp(last, timezone.utc).strftime("%m-%d %H:%M UTC")
+        painter.setPen(QPen(text_color))
+        painter.drawText(QRectF(left, baseline + 4, right - left, 17), Qt.AlignmentFlag.AlignLeft, first_text)
+        if first != last:
+            painter.drawText(QRectF(left, baseline + 4, right - left, 17), Qt.AlignmentFlag.AlignRight, last_text)
+
+
+class AttackMixChart(QWidget):
+    """Horizontal counts for attack rules in the visible alert set."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.alerts: tuple[Alert, ...] = ()
+        self.light = False
+        self.setMinimumHeight(65)
+        self.setAccessibleName("Visible alerts by attack type")
+
+    def set_data(self, alerts: tuple[Alert, ...], light: bool) -> None:
+        self.alerts = alerts
+        self.light = light
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        text_color = QColor("#506a80" if self.light else "#a8bdd6")
+        track_color = QColor("#e1eaf0" if self.light else "#26384f")
+        bar_color = QColor("#1b9db1" if self.light else "#37c5da")
+        painter.setPen(QPen(text_color))
+        if not self.alerts:
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "No attack types in this view")
+            return
+
+        counts = Counter(_attack_name(alert.rule) for alert in self.alerts)
+        group_limit = max(1, int((self.height() - 12) / 18))
+        groups = counts.most_common(group_limit)
+        if len(counts) > group_limit:
+            groups = groups[:group_limit - 1]
+            groups.append(("Other", sum(counts.values()) - sum(count for _, count in groups)))
+        painter.setFont(QFont("Segoe UI", 8))
+        row_height = min(25.0, max(18.0, (self.height() - 12) / len(groups)))
+        label_width = min(125.0, max(80.0, self.width() * 0.39))
+        right = float(self.width() - 17)
+        bar_left = label_width + 10
+        bar_width = max(10.0, right - bar_left - 20)
+        maximum = max(count for _, count in groups)
+        metrics = QFontMetrics(painter.font())
+        for index, (name, count) in enumerate(groups):
+            y = 7.0 + index * row_height
+            painter.setPen(QPen(text_color))
+            painter.drawText(
+                QRectF(5, y, label_width - 5, row_height),
+                Qt.AlignmentFlag.AlignVCenter,
+                metrics.elidedText(name, Qt.TextElideMode.ElideRight, int(label_width - 8)),
+            )
+            bar_y = y + (row_height - 10) / 2
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(track_color)
+            painter.drawRoundedRect(QRectF(bar_left, bar_y, bar_width, 10), 4, 4)
+            painter.setBrush(bar_color)
+            painter.drawRoundedRect(QRectF(bar_left, bar_y, bar_width * count / maximum, 10), 4, 4)
+            painter.setPen(QPen(text_color))
+            painter.drawText(QRectF(right - 17, y, 20, row_height), Qt.AlignmentFlag.AlignVCenter, str(count))
+
+
+class AlertEvidenceCard(QFrame):
+    def __init__(self, alert: Alert, number: int) -> None:
+        super().__init__()
+        self.setObjectName("alertCard")
+        box = QVBoxLayout(self)
+        box.setContentsMargins(13, 11, 13, 11)
+        box.setSpacing(6)
+        header = QHBoxLayout()
+        title = QLabel(f"{number:03d}  {_attack_name(alert.rule)}")
+        title.setObjectName("cardTitle")
+        severity = QLabel(alert.severity.upper())
+        severity.setObjectName("severityHigh" if alert.severity.lower() in {"high", "critical"} else "severityOther")
+        time = QLabel(alert.timestamp.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"))
+        time.setObjectName("cardTime")
+        header.addWidget(title)
+        header.addWidget(severity)
+        header.addStretch()
+        header.addWidget(time)
+        box.addLayout(header)
+
+        meta = QLabel(
+            f"{alert.source_ip} → {alert.target}   ·   {alert.failure_count} failed logins   ·   "
+            f"SSH SYN {'seen' if alert.network_syn_seen else 'not observed'}   ·   "
+            f"{alert.detection_latency_seconds:.1f}s to alert"
+        )
+        meta.setObjectName("cardMeta")
+        meta.setWordWrap(True)
+        box.addWidget(meta)
+        explanation = QLabel(alert.explanation)
+        explanation.setObjectName("cardEvidence")
+        explanation.setTextFormat(Qt.TextFormat.PlainText)
+        explanation.setWordWrap(True)
+        explanation.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        box.addWidget(explanation)
+        self.explanation = explanation
+        timeline = QLabel("Failures (UTC): " + "  ·  ".join(_evidence_time(value) for value in alert.evidence_times))
+        timeline.setObjectName("cardTime")
+        timeline.setTextFormat(Qt.TextFormat.PlainText)
+        timeline.setWordWrap(True)
+        timeline.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        box.addWidget(timeline)
+        self.timeline = timeline
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("ARGUS | EVE-NG Investigation")
+        self.setWindowTitle("Offline intrusion investigation")
         self.resize(1280, 840)
         self.setMinimumSize(1040, 690)
         self.worker: ReplayWorker | None = None
         self.result: ReplayResult | None = None
         self.alerts: tuple[Alert, ...] = ()
+        self.visible_alert_indices: list[int] = []
 
         root = QWidget()
         root.setObjectName("root")
@@ -213,8 +402,7 @@ class MainWindow(QMainWindow):
         self.root = root
         page = QVBoxLayout(root)
         page.setContentsMargins(22, 19, 22, 20)
-        page.setSpacing(18)
-        page.addLayout(self._header())
+        page.setSpacing(0)
 
         columns = QHBoxLayout()
         columns.setSpacing(18)
@@ -225,36 +413,6 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("F5"), self).activated.connect(self.start_replay)
         QShortcut(QKeySequence.StandardKey.Find, self).activated.connect(self.alert_filter.setFocus)
         QShortcut(QKeySequence("Ctrl+E"), self).activated.connect(self.export_json)
-
-    def _header(self) -> QHBoxLayout:
-        header = QHBoxLayout()
-        monogram = QLabel("A")
-        monogram.setFixedSize(42, 42)
-        monogram.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        monogram.setStyleSheet(
-            "background:#34c5d9;color:#06202c;border-radius:10px;font-size:22px;font-weight:900;"
-        )
-        titles = QVBoxLayout()
-        titles.setSpacing(0)
-        brand = QLabel("ARGUS")
-        brand.setObjectName("brand")
-        subtitle = QLabel("Offline intrusion investigation  /  EVE-NG replay")
-        subtitle.setObjectName("subtitle")
-        titles.addWidget(brand)
-        titles.addWidget(subtitle)
-        header.addWidget(monogram)
-        header.addSpacing(7)
-        header.addLayout(titles)
-        header.addStretch()
-        self.theme_button = QPushButton("Light mode")
-        self.theme_button.setCheckable(True)
-        self.theme_button.setToolTip("Switch between dark and light themes")
-        self.theme_button.toggled.connect(self._toggle_theme)
-        header.addWidget(self.theme_button)
-        self.status_pill = QLabel("READY FOR REPLAY")
-        self.status_pill.setObjectName("statusPill")
-        header.addWidget(self.status_pill)
-        return header
 
     def _sidebar(self) -> QFrame:
         sidebar = QFrame()
@@ -354,6 +512,14 @@ class MainWindow(QMainWindow):
         heading.addWidget(self._label("Replay findings", "sectionTitle"))
         top.addLayout(heading)
         top.addStretch()
+        self.theme_button = QPushButton("Light mode")
+        self.theme_button.setCheckable(True)
+        self.theme_button.setToolTip("Switch between dark and light themes")
+        self.theme_button.toggled.connect(self._toggle_theme)
+        top.addWidget(self.theme_button)
+        self.status_pill = QLabel("READY FOR REPLAY")
+        self.status_pill.setObjectName("statusPill")
+        top.addWidget(self.status_pill)
         self.export_button = QPushButton("Export JSON")
         self.export_button.setEnabled(False)
         self.export_button.clicked.connect(self.export_json)
@@ -382,29 +548,73 @@ class MainWindow(QMainWindow):
         self.progress.setVisible(False)
         box.addWidget(self.progress)
 
+        self.chart_panel = self._charts_panel()
+        box.addWidget(self.chart_panel)
+
         splitter = QSplitter(Qt.Orientation.Vertical)
         splitter.setChildrenCollapsible(False)
         splitter.addWidget(self._alert_panel())
-        splitter.addWidget(self._evidence_panel())
-        splitter.setSizes([280, 360])
+        splitter.addWidget(self._evidence_list_panel())
+        splitter.setSizes([210, 300])
         box.addWidget(splitter, 1)
         return content
+
+    def _charts_panel(self) -> QFrame:
+        panel = QFrame()
+        panel.setObjectName("surface")
+        panel.setFixedHeight(160)
+        row = QHBoxLayout(panel)
+        row.setContentsMargins(15, 11, 15, 10)
+        row.setSpacing(18)
+        left = QVBoxLayout()
+        left.setSpacing(3)
+        left.addWidget(self._label("Alert activity · UTC", "fieldLabel"))
+        self.activity_chart = AlertActivityChart()
+        left.addWidget(self.activity_chart, 1)
+        row.addLayout(left, 3)
+        right = QVBoxLayout()
+        right.setSpacing(3)
+        right.addWidget(self._label("Attack types", "fieldLabel"))
+        self.attack_chart = AttackMixChart()
+        right.addWidget(self.attack_chart, 2)
+        row.addLayout(right, 2)
+        return panel
 
     def _alert_panel(self) -> QFrame:
         panel = QFrame()
         panel.setObjectName("surface")
+        panel.setMinimumHeight(164)
         box = QVBoxLayout(panel)
-        box.setContentsMargins(15, 15, 15, 13)
-        box.setSpacing(10)
+        box.setContentsMargins(15, 11, 15, 9)
+        box.setSpacing(7)
         heading = QHBoxLayout()
         heading.addWidget(self._label("Alerts", "sectionTitle"))
-        heading.addStretch()
         self.alert_filter = QLineEdit()
-        self.alert_filter.setPlaceholderText("Filter source, target, rule…")
+        self.alert_filter.setPlaceholderText("Search alerts…")
         self.alert_filter.setClearButtonEnabled(True)
-        self.alert_filter.setFixedWidth(240)
-        self.alert_filter.textChanged.connect(self._populate_table)
-        heading.addWidget(self.alert_filter)
+        self.alert_filter.setMinimumWidth(125)
+        self.alert_filter.setAccessibleName("Search alerts")
+        self.alert_filter.textChanged.connect(self._apply_filters)
+        heading.addWidget(self.alert_filter, 1)
+        self.search_scope = QComboBox()
+        self.search_scope.setAccessibleName("Search field")
+        for label, field in (
+            ("All fields", "all"),
+            ("Source", "source"),
+            ("Target", "target"),
+            ("Rule", "rule"),
+            ("Explanation", "explanation"),
+        ):
+            self.search_scope.addItem(label, field)
+        self.search_scope.setFixedWidth(112)
+        self.search_scope.currentIndexChanged.connect(self._apply_filters)
+        heading.addWidget(self.search_scope)
+        self.attack_filter = QComboBox()
+        self.attack_filter.setAccessibleName("Attack type")
+        self.attack_filter.addItem("All attacks", None)
+        self.attack_filter.setFixedWidth(165)
+        self.attack_filter.currentIndexChanged.connect(self._apply_filters)
+        heading.addWidget(self.attack_filter)
         box.addLayout(heading)
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
@@ -416,10 +626,8 @@ class MainWindow(QMainWindow):
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.verticalHeader().setVisible(False)
         self.table.setAlternatingRowColors(True)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.itemSelectionChanged.connect(self.show_selected_alert)
         self.table.setSortingEnabled(True)
         self.table.sortByColumn(0, Qt.SortOrder.DescendingOrder)
         box.addWidget(self.table, 1)
@@ -427,54 +635,34 @@ class MainWindow(QMainWindow):
         box.addWidget(self.table_hint)
         return panel
 
-    def _evidence_panel(self) -> QFrame:
+    def _evidence_list_panel(self) -> QFrame:
         panel = QFrame()
         panel.setObjectName("surface")
         box = QVBoxLayout(panel)
-        box.setContentsMargins(15, 13, 15, 13)
+        box.setContentsMargins(15, 11, 15, 10)
         box.setSpacing(7)
         header = QHBoxLayout()
-        header.addWidget(self._label("Selected alert evidence", "sectionTitle"))
+        header.addWidget(self._label("All alert evidence", "sectionTitle"))
         header.addStretch()
-        self.evidence_badge = self._label("NO SELECTION", "eyebrow")
-        header.addWidget(self.evidence_badge)
+        self.evidence_count = self._label("0 alerts", "muted")
+        header.addWidget(self.evidence_count)
         box.addLayout(header)
-        detail_row = QHBoxLayout()
-        detail_row.setSpacing(18)
-        form = QFormLayout()
-        form.setHorizontalSpacing(13)
-        form.setVerticalSpacing(8)
-        self.detail_fields: dict[str, QLabel] = {}
-        for key, caption in (
-            ("rule", "Rule"),
-            ("flow", "Flow"),
-            ("summary", "Summary"),
-            ("state", "Detection path"),
-            ("latency", "First to alert"),
-            ("syn", "SSH SYN in window"),
-        ):
-            label = self._label("—", "detailValue")
-            label.setTextFormat(Qt.TextFormat.PlainText)
-            label.setWordWrap(True)
-            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            form.addRow(self._label(caption, "fieldLabel"), label)
-            self.detail_fields[key] = label
-        detail_row.addLayout(form, 3)
-        timeline = QVBoxLayout()
-        timeline.setSpacing(6)
-        timeline.addWidget(self._label("Authentication failures", "fieldLabel"))
-        self.failure_table = QTableWidget(0, 2)
-        self.failure_table.setHorizontalHeaderLabels(["#", "TIMESTAMP (UTC)"])
-        self.failure_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
-        self.failure_table.setColumnWidth(0, 40)
-        self.failure_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.failure_table.verticalHeader().setVisible(False)
-        self.failure_table.setAlternatingRowColors(True)
-        self.failure_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.failure_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        timeline.addWidget(self.failure_table, 1)
-        detail_row.addLayout(timeline, 2)
-        box.addLayout(detail_row, 1)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        container = QWidget()
+        container.setObjectName("evidenceBody")
+        self.evidence_layout = QVBoxLayout(container)
+        self.evidence_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
+        self.evidence_layout.setContentsMargins(0, 0, 4, 0)
+        self.evidence_layout.setSpacing(8)
+        self.evidence_empty = self._label("No replay yet. Alert evidence will appear here.", "muted")
+        self.evidence_layout.addWidget(self.evidence_empty)
+        self.evidence_layout.addStretch()
+        self.alert_cards: dict[int, AlertEvidenceCard] = {}
+        scroll.setWidget(container)
+        box.addWidget(scroll, 1)
         self.health = self._label("Run health appears after replay. Capture loss is unknown for offline PCAPs.", "muted")
         self.health.setWordWrap(True)
         box.addWidget(self.health)
@@ -496,6 +684,9 @@ class MainWindow(QMainWindow):
     def _toggle_theme(self, light: bool) -> None:
         self.root.setStyleSheet(_LIGHT_STYLE if light else _STYLE)
         self.theme_button.setText("Dark mode" if light else "Light mode")
+        visible = tuple(self.alerts[index] for index in self.visible_alert_indices)
+        self.activity_chart.set_data(visible, light)
+        self.attack_chart.set_data(visible, light)
         for row in range(self.table.rowCount()):
             item = self.table.item(row, 1)
             if item is not None:
@@ -509,7 +700,8 @@ class MainWindow(QMainWindow):
             compact = self.width() < 1140
             self.table.setColumnHidden(2, compact)
             self.table.setColumnHidden(4, compact)
-            self.alert_filter.setFixedWidth(190 if compact else 240)
+            if hasattr(self, "chart_panel"):
+                self.chart_panel.setFixedHeight(112 if self.height() < 760 else 160)
 
     def _severity_color(self, severity: str) -> str:
         if severity.lower() in {"critical", "high"}:
@@ -575,10 +767,17 @@ class MainWindow(QMainWindow):
         }
         self.result = None
         self.alerts = ()
+        self.alert_filter.blockSignals(True)
+        self.alert_filter.clear()
+        self.alert_filter.blockSignals(False)
+        self.search_scope.setCurrentIndex(0)
+        self._update_attack_filter()
+        self._clear_alert_cards()
         for card in self.cards.values():
             card.value.setText("—")
-        self._populate_table()
+        self._apply_filters()
         self.table_hint.setText("Analyzing evidence…")
+        self.evidence_empty.setText("Analyzing evidence…")
         self.health.setText("Run health appears after replay. Capture loss is unknown for offline PCAPs.")
         self.run_button.setEnabled(False)
         self.export_button.setEnabled(False)
@@ -609,7 +808,9 @@ class MainWindow(QMainWindow):
             f"Run health  ·  {metrics.packets_seen} packets  ·  {metrics.auth_successes} successful logins  ·  "
             f"{metrics.state_expirations} expired states  ·  peak memory {memory}  ·  capture loss unknown"
         )
-        self._populate_table()
+        self._update_attack_filter()
+        self._build_alert_cards()
+        self._apply_filters()
 
     def fail_replay(self, message: str) -> None:
         self.run_button.setEnabled(True)
@@ -619,14 +820,74 @@ class MainWindow(QMainWindow):
         self.status_pill.setText("REPLAY FAILED")
         QMessageBox.critical(self, "Replay error", message)
 
-    def _populate_table(self) -> None:
+    def _update_attack_filter(self) -> None:
+        current_rule = self.attack_filter.currentData()
+        rules = sorted({alert.rule for alert in self.alerts}, key=_attack_name)
+        self.attack_filter.blockSignals(True)
+        self.attack_filter.clear()
+        self.attack_filter.addItem("All attacks", None)
+        for rule in rules:
+            self.attack_filter.addItem(_attack_name(rule), rule)
+        if current_rule in rules:
+            self.attack_filter.setCurrentIndex(rules.index(current_rule) + 1)
+        self.attack_filter.blockSignals(False)
+
+    def _clear_alert_cards(self) -> None:
+        for card in self.alert_cards.values():
+            self.evidence_layout.removeWidget(card)
+            card.setParent(None)
+            card.deleteLater()
+        self.alert_cards.clear()
+
+    def _build_alert_cards(self) -> None:
+        self._clear_alert_cards()
+        ordered = sorted(range(len(self.alerts)), key=lambda index: self.alerts[index].timestamp, reverse=True)
+        for number, index in enumerate(ordered, 1):
+            card = AlertEvidenceCard(self.alerts[index], number)
+            self.evidence_layout.insertWidget(self.evidence_layout.count() - 1, card)
+            self.alert_cards[index] = card
+
+    def _matches_filters(self, alert: Alert) -> bool:
+        attack_rule = self.attack_filter.currentData()
+        if attack_rule is not None and alert.rule != attack_rule:
+            return False
         query = self.alert_filter.text().strip().casefold()
+        if not query:
+            return True
+        fields = {
+            "source": alert.source_ip,
+            "target": alert.target,
+            "rule": f"{alert.rule} {_attack_name(alert.rule)}",
+            "explanation": alert.explanation,
+        }
+        scope = self.search_scope.currentData()
+        haystack = fields.get(scope, " ".join((*fields.values(), alert.severity, *alert.evidence_times)))
+        return query in haystack.casefold()
+
+    def _apply_filters(self) -> None:
+        self.visible_alert_indices = [index for index, alert in enumerate(self.alerts) if self._matches_filters(alert)]
+        visible = tuple(self.alerts[index] for index in self.visible_alert_indices)
+        visible_set = set(self.visible_alert_indices)
+        for index, card in self.alert_cards.items():
+            card.setVisible(index in visible_set)
+        self.evidence_count.setText(f"{len(visible)} of {len(self.alerts)} alerts")
+        self.evidence_empty.setVisible(not visible)
+        if not visible:
+            self.evidence_empty.setText(
+                "No alerts match these filters." if self.alerts else
+                "No alerts found in this replay." if self.result is not None else
+                "No replay yet. Alert evidence will appear here."
+            )
+        light = self.theme_button.isChecked()
+        self.activity_chart.set_data(visible, light)
+        self.attack_chart.set_data(visible, light)
+        self._populate_table()
+
+    def _populate_table(self) -> None:
         self.table.setSortingEnabled(False)
         self.table.setRowCount(0)
-        shown = 0
-        for index, alert in enumerate(self.alerts):
-            if query and query not in f"{alert.source_ip} {alert.target} {alert.rule} {alert.severity}".casefold():
-                continue
+        for index in self.visible_alert_indices:
+            alert = self.alerts[index]
             row = self.table.rowCount()
             self.table.insertRow(row)
             values = (
@@ -653,50 +914,13 @@ class MainWindow(QMainWindow):
                 if column == 1:
                     item.setForeground(QColor(self._severity_color(alert.severity)))
                 self.table.setItem(row, column, item)
-            shown += 1
         self.table.setSortingEnabled(True)
+        shown = len(self.visible_alert_indices)
         self.table_hint.setText(
             f"Showing {shown} of {len(self.alerts)} retained alerts."
             if self.alerts else "No alerts found in this replay."
             if self.result is not None else "No replay yet. Alerts will appear here after analysis."
         )
-        if shown:
-            self.table.selectRow(0)
-        else:
-            self._clear_alert_details()
-
-    def _clear_alert_details(self) -> None:
-        self.evidence_badge.setText("NO SELECTION")
-        for label in self.detail_fields.values():
-            label.setText("—")
-        self.failure_table.setRowCount(0)
-
-    def show_selected_alert(self) -> None:
-        row = self.table.currentRow()
-        if row < 0:
-            return
-        item = self.table.item(row, 0)
-        if item is None:
-            return
-        index = item.data(Qt.ItemDataRole.UserRole)
-        if not isinstance(index, int) or not 0 <= index < len(self.alerts):
-            return
-        alert = self.alerts[index]
-        self.evidence_badge.setText(alert.severity.upper() + " SEVERITY")
-        self.detail_fields["rule"].setText(alert.rule)
-        self.detail_fields["flow"].setText(f"{alert.source_ip} → {alert.target}")
-        self.detail_fields["summary"].setText(
-            f"{alert.failure_count} failed SSH authentications within {alert.window_seconds} seconds"
-        )
-        state_path, separator, _ = alert.explanation.partition(": ")
-        self.detail_fields["state"].setText(state_path if separator else alert.explanation)
-        self.detail_fields["state"].setToolTip(alert.explanation)
-        self.detail_fields["latency"].setText(f"{alert.detection_latency_seconds:.1f} seconds")
-        self.detail_fields["syn"].setText("Seen" if alert.network_syn_seen else "Not observed")
-        self.failure_table.setRowCount(len(alert.evidence_times))
-        for number, stamp in enumerate(alert.evidence_times, 1):
-            self.failure_table.setItem(number - 1, 0, QTableWidgetItem(str(number)))
-            self.failure_table.setItem(number - 1, 1, QTableWidgetItem(stamp))
 
     def export_json(self) -> None:
         if self.result is None:

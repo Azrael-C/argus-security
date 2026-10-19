@@ -25,7 +25,7 @@ argus evaluate --result replay.json --manifest trial-manifest.json --output eval
 argus gui
 ```
 
-The desktop dashboard shows alert totals, authentication failures, SSH SYN observations, and state evictions. Choose an alert to inspect its detection path and failure timestamps; filter or sort the table, expand advanced settings to tune the detector, switch between dark and light themes, or export the replay result as JSON. The GUI export retains the latest 500 alerts and marks the result if that limit was exceeded.
+The desktop dashboard shows alert totals, authentication failures, SSH SYN observations, and state evictions. Alert activity and attack-type graphs summarize the current view. The alert table and a scrollable evidence list show every retained alert without row selection. Search all fields or choose a search field, filter by attack type, sort the table, expand advanced settings, switch themes, or export the replay result as JSON. The GUI export retains the latest 500 alerts and marks the result if that limit was exceeded.
 
 The `--target` value must be the protected SSH server's IP as seen in the PCAP. Use the authentication log's local timezone. EVE-NG PCAP timestamps are converted to UTC; syslog timestamps usually omit the year and timezone, so ARGUS requires `--year` and an explicit `--timezone` choice when importing a log. If the log has its own ISO timestamp with an offset, that offset takes precedence.
 
