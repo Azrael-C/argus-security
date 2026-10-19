@@ -1,0 +1,117 @@
+"""ARGUS command line for replay, evaluation, and the desktop interface."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from .detector import DetectorConfig
+from .evaluation import evaluate
+from .ingest import parse_timezone
+from .models import Alert
+from .replay import run_replay
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="argus", description="ARGUS EVE-NG SSH detection prototype")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    replay = commands.add_parser("replay", help="replay EVE-NG PCAP and OpenSSH log evidence")
+    replay.add_argument("--pcap", type=Path)
+    replay.add_argument("--auth-log", type=Path)
+    replay.add_argument("--target", required=True, help="protected host IP address")
+    replay.add_argument("--year", type=int, help="year for syslog lines without a year")
+    replay.add_argument("--timezone", help="timezone for log timestamps without an offset")
+    replay.add_argument("--threshold", type=int, default=5)
+    replay.add_argument("--window", type=int, default=60)
+    replay.add_argument("--quiet", type=int, default=60)
+    replay.add_argument("--ttl", type=int, default=300)
+    replay.add_argument("--max-states", type=int, default=10_000)
+    replay.add_argument("--ssh-port", type=int, default=22)
+    replay.add_argument("--database", type=Path)
+    replay.add_argument("--output", type=Path, help="save the replay JSON to this path")
+
+    check = commands.add_parser("evaluate", help="score a replay against a labeled trial manifest")
+    check.add_argument("--result", type=Path, required=True)
+    check.add_argument("--manifest", type=Path, required=True)
+    check.add_argument("--output", type=Path)
+
+    commands.add_parser("gui", help="open the desktop replay interface")
+    return parser
+
+
+def _write_json(data: dict, path: Path | None) -> None:
+    text = json.dumps(data, indent=2, sort_keys=True) + "\n"
+    if path is None:
+        print(text, end="")
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        print(f"Saved {path}")
+
+
+def _alert_from_dict(value: dict) -> Alert:
+    return Alert(
+        timestamp=datetime.fromisoformat(value["timestamp"]),
+        source_ip=value["source_ip"],
+        target=value["target"],
+        rule=value["rule"],
+        severity=value["severity"],
+        failure_count=value["failure_count"],
+        window_seconds=value["window_seconds"],
+        evidence_times=tuple(value["evidence_times"]),
+        detection_latency_seconds=value["detection_latency_seconds"],
+        explanation=value["explanation"],
+        network_syn_seen=value["network_syn_seen"],
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "gui":
+            from .gui import launch
+
+            return launch()
+        if args.command == "replay":
+            if args.auth_log is not None and args.year is None:
+                parser.error("--year is required with --auth-log because syslog timestamps omit the year")
+            if args.auth_log is not None and args.timezone is None:
+                parser.error("--timezone is required with --auth-log, for example UTC or +08:00")
+            config = DetectorConfig(
+                failure_threshold=args.threshold,
+                window_seconds=args.window,
+                quiet_seconds=args.quiet,
+                state_ttl_seconds=args.ttl,
+                max_states=args.max_states,
+                ssh_port=args.ssh_port,
+            )
+            result = run_replay(
+                pcap_path=args.pcap,
+                auth_log_path=args.auth_log,
+                target_ip=args.target,
+                year=args.year or datetime.now().year,
+                local_tz=parse_timezone(args.timezone or "UTC"),
+                config=config,
+                database_path=args.database,
+            )
+            _write_json(result.to_dict(), args.output)
+            return 0
+        result = json.loads(args.result.read_text(encoding="utf-8"))
+        if result.get("alerts_truncated"):
+            raise ValueError("result has truncated alerts; evaluate a smaller replay or query the SQLite store")
+        manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+        alerts = tuple(_alert_from_dict(item) for item in result["alerts"])
+        _write_json(evaluate(alerts, manifest), args.output)
+        return 0
+    except (OSError, ValueError, ImportError, KeyError, json.JSONDecodeError) as error:
+        print(f"argus: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
