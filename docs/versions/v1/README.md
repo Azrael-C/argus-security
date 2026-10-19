@@ -13,14 +13,15 @@ Detect repeated failed SSH authentications from a protected host's log, connect 
 - Configurable failure threshold, time window, quiet period, state TTL, and state capacity.
 - One alert per failure burst, with timestamps, source, target, transition explanation, and time to detect.
 - Visible expiration and capacity-eviction counters; capture loss is reported as unknown for offline PCAPs.
-- CLI JSON output, optional SQLite evidence storage, local desktop GUI, and manifest-based evaluation.
+- CLI JSON output, optional SQLite evidence storage, local desktop investigation dashboard, and manifest-based evaluation.
+- Dashboard metrics, searchable alerts, a readable evidence timeline, advanced detector controls, and replay JSON export. See the [UI guide](UI.md).
 
 ## Current limits
 
 - PCAP replay is offline. Live capture, automatic interface identification, Suricata/Zeek log integration, ML scoring, and blocking are later work.
 - The parser supports common OpenSSH `Failed` and `Accepted` log lines. Other SSH server formats need adapters.
 - Input files should be chronological. Syslog lines without a year need `--year` and the correct timezone.
-- The CLI retains the latest 500 alerts in its JSON output; SQLite can retain every alert. Evaluation rejects truncated JSON output.
+- The CLI and GUI retain the latest 500 alerts in JSON output; SQLite can retain every alert. Evaluation rejects truncated JSON output.
 - An offline PCAP does not expose how many packets were dropped during capture; EVE-NG capture statistics must be recorded separately.
 
 ## Release gate

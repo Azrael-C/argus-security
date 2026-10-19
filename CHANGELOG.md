@@ -5,4 +5,5 @@
 - Added EVE-NG PCAP and OpenSSH authentication-log replay.
 - Added a bounded DFA for repeated SSH authentication failures, evidence-rich alerts, SQLite storage, a desktop replay GUI, and a labeled-trial evaluator.
 - Added local automated tests and a versioned EVE-NG validation plan.
+- Refreshed the desktop UI as an investigation dashboard with metric cards, alert filtering, readable evidence, advanced detector settings, and JSON export.
 - Actual EVE-NG trial results remain pending.

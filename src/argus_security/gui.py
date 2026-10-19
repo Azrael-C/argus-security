@@ -1,34 +1,91 @@
-"""Small local-first GUI for replaying evidence and inspecting alerts."""
+"""Local investigation dashboard for offline EVE-NG evidence replay."""
 
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
-    QFormLayout,
+    QFileDialog,
+    QFrame,
+    QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
-    QHeaderView,
-    QAbstractItemView,
+    QScrollArea,
     QSpinBox,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
-    QTextEdit,
+    QToolButton,
     QVBoxLayout,
     QWidget,
-    QFileDialog,
 )
 
 from .detector import DetectorConfig
 from .ingest import parse_timezone
+from .models import Alert, ReplayResult
 from .replay import run_replay
+
+
+_STYLE = """
+QWidget#root { background: #080f1d; color: #e8f0fa; }
+QLabel { color: #e8f0fa; }
+QLabel#brand { color: #e8f0fa; font-size: 21px; font-weight: 800; letter-spacing: 2px; }
+QLabel#subtitle { color: #8fa3bf; font-size: 12px; }
+QLabel#eyebrow { color: #55d5e9; font-size: 10px; font-weight: 800; letter-spacing: 1px; }
+QLabel#sectionTitle { color: #eef5ff; font-size: 17px; font-weight: 700; }
+QLabel#fieldLabel { color: #a7bad3; font-size: 11px; font-weight: 600; }
+QLabel#muted { color: #8fa3bf; font-size: 11px; }
+QLabel#status { color: #a8bdd5; font-size: 12px; }
+QLabel#statusPill { background: #123c47; border: 1px solid #236978; border-radius: 10px;
+                    color: #69dbe8; padding: 6px 12px; font-size: 10px; font-weight: 800; }
+QFrame#sidebar, QFrame#surface, QFrame#metricCard {
+    background: #111c2d; border: 1px solid #25354b; border-radius: 13px;
+}
+QFrame#metricCard { background: #132136; }
+QLabel#metricValue { color: #f4f9ff; font-size: 27px; font-weight: 800; }
+QLabel#metricLabel { color: #a8bdd6; font-size: 11px; font-weight: 700; }
+QLabel#metricDetail { color: #7f95b1; font-size: 10px; }
+QLineEdit, QSpinBox, QPlainTextEdit {
+    background: #0c1728; color: #e8f0fa; border: 1px solid #31445d;
+    border-radius: 7px; padding: 8px; selection-background-color: #146e81;
+}
+QLineEdit:focus, QSpinBox:focus, QPlainTextEdit:focus { border-color: #51cfe2; }
+QLineEdit::placeholder { color: #7389a4; }
+QPushButton { background: #1b2d44; color: #e1edf9; border: 1px solid #36506d;
+              border-radius: 7px; padding: 8px 12px; font-weight: 650; }
+QPushButton:hover { background: #29415d; border-color: #5b819e; }
+QPushButton:disabled { background: #192538; color: #6f8197; border-color: #2d3d50; }
+QPushButton#primary { background: #37c5da; color: #051522; border: 1px solid #61dbe9;
+                      font-size: 12px; font-weight: 800; padding: 11px; }
+QPushButton#primary:hover { background: #6cdeeb; }
+QPushButton#primary:disabled { background: #416775; color: #a7c5ce; }
+QToolButton { background: transparent; color: #a7c3db; border: none; padding: 6px 0;
+              text-align: left; font-weight: 700; }
+QToolButton:hover { color: #5cdbeb; }
+QTableWidget { background: #101c2e; color: #e8f0fa; border: none;
+               alternate-background-color: #142239; gridline-color: #26364d; }
+QTableWidget::item { padding: 7px; }
+QTableWidget::item:selected { background: #1c5368; color: #ffffff; }
+QHeaderView::section { background: #17263b; color: #9fb6ce; border: none;
+                       border-bottom: 1px solid #31435b; padding: 9px; font-size: 11px;
+                       font-weight: 700; }
+QScrollArea { background: transparent; border: none; }
+QScrollBar:vertical { background: #0d1829; width: 9px; }
+QScrollBar::handle:vertical { background: #3d536c; border-radius: 4px; min-height: 20px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QSplitter::handle { background: #22364d; height: 5px; }
+"""
 
 
 class ReplayWorker(QThread):
@@ -41,75 +98,281 @@ class ReplayWorker(QThread):
 
     def run(self) -> None:
         try:
-            result = run_replay(**self.settings)
-            self.completed.emit(result)
+            self.completed.emit(run_replay(**self.settings))
         except Exception as error:
             self.failed.emit(str(error))
+
+
+class MetricCard(QFrame):
+    def __init__(self, label: str, detail: str) -> None:
+        super().__init__()
+        self.setObjectName("metricCard")
+        box = QVBoxLayout(self)
+        box.setContentsMargins(15, 12, 15, 12)
+        box.setSpacing(3)
+        title = QLabel(label.upper())
+        title.setObjectName("metricLabel")
+        self.value = QLabel("—")
+        self.value.setObjectName("metricValue")
+        note = QLabel(detail)
+        note.setObjectName("metricDetail")
+        box.addWidget(title)
+        box.addWidget(self.value)
+        box.addWidget(note)
 
 
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("ARGUS — EVE-NG SSH Replay")
-        self.resize(1050, 720)
+        self.setWindowTitle("ARGUS | EVE-NG Investigation")
+        self.resize(1280, 840)
+        self.setMinimumSize(1040, 690)
         self.worker: ReplayWorker | None = None
-        self.alerts = ()
+        self.result: ReplayResult | None = None
+        self.alerts: tuple[Alert, ...] = ()
 
-        body = QWidget()
-        layout = QVBoxLayout(body)
-        form = QFormLayout()
+        root = QWidget()
+        root.setObjectName("root")
+        root.setStyleSheet(_STYLE)
+        page = QVBoxLayout(root)
+        page.setContentsMargins(22, 19, 22, 20)
+        page.setSpacing(18)
+        page.addLayout(self._header())
+
+        columns = QHBoxLayout()
+        columns.setSpacing(18)
+        columns.addWidget(self._sidebar(), 0)
+        columns.addWidget(self._investigation(), 1)
+        page.addLayout(columns, 1)
+        self.setCentralWidget(root)
+
+    def _header(self) -> QHBoxLayout:
+        header = QHBoxLayout()
+        monogram = QLabel("A")
+        monogram.setFixedSize(42, 42)
+        monogram.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        monogram.setStyleSheet(
+            "background:#34c5d9;color:#06202c;border-radius:10px;font-size:22px;font-weight:900;"
+        )
+        titles = QVBoxLayout()
+        titles.setSpacing(0)
+        brand = QLabel("ARGUS")
+        brand.setObjectName("brand")
+        subtitle = QLabel("Offline intrusion investigation  /  EVE-NG replay")
+        subtitle.setObjectName("subtitle")
+        titles.addWidget(brand)
+        titles.addWidget(subtitle)
+        header.addWidget(monogram)
+        header.addSpacing(7)
+        header.addLayout(titles)
+        header.addStretch()
+        self.status_pill = QLabel("READY FOR REPLAY")
+        self.status_pill.setObjectName("statusPill")
+        header.addWidget(self.status_pill)
+        return header
+
+    def _sidebar(self) -> QScrollArea:
+        scroll = QScrollArea()
+        scroll.setFixedWidth(340)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        shell = QFrame()
+        shell.setObjectName("sidebar")
+        box = QVBoxLayout(shell)
+        box.setContentsMargins(19, 18, 19, 18)
+        box.setSpacing(13)
+
+        box.addWidget(self._label("01 / EVIDENCE", "eyebrow"))
+        box.addWidget(self._label("Replay sources", "sectionTitle"))
+        box.addWidget(self._label("Load a PCAP, an OpenSSH log, or both.", "muted"))
         self.pcap = QLineEdit()
+        self.pcap.setPlaceholderText("eve-ng-capture.pcap")
+        box.addLayout(self._file_input("EVE-NG PCAP", self.pcap, "PCAP files (*.pcap *.pcapng);;All files (*)"))
         self.auth_log = QLineEdit()
+        self.auth_log.setPlaceholderText("auth.log")
+        box.addLayout(self._file_input("OpenSSH auth.log", self.auth_log, "Log files (*.log *.txt);;All files (*)"))
+
+        box.addSpacing(5)
+        box.addWidget(self._label("02 / DETECTION", "eyebrow"))
         self.target = QLineEdit()
         self.target.setPlaceholderText("10.10.20.10")
-        self.timezone = QLineEdit("UTC")
-        self.year = QSpinBox()
-        self.year.setRange(2000, 2100)
-        self.year.setValue(datetime.now().year)
-        self.threshold = QSpinBox()
-        self.threshold.setRange(1, 1000)
-        self.threshold.setValue(5)
-        form.addRow("EVE-NG PCAP", self._file_row(self.pcap, "PCAP files (*.pcap *.pcapng);;All files (*)"))
-        form.addRow("OpenSSH auth.log", self._file_row(self.auth_log, "Log files (*.log *.txt);;All files (*)"))
-        form.addRow("Protected host IP", self.target)
-        form.addRow("Log year", self.year)
-        form.addRow("Log timezone", self.timezone)
-        form.addRow("Failures in 60 seconds", self.threshold)
-        layout.addLayout(form)
+        box.addLayout(self._field("Protected host IP", self.target))
+        self.threshold = self._spin(1, 1000, 5)
+        box.addLayout(self._field("Failed logins to alert", self.threshold))
 
-        self.run_button = QPushButton("Replay evidence")
+        settings = QGridLayout()
+        settings.setHorizontalSpacing(9)
+        self.year = self._spin(2000, 2100, datetime.now().year)
+        self.timezone = QLineEdit("UTC")
+        settings.addLayout(self._field("Log year", self.year), 0, 0)
+        settings.addLayout(self._field("Log timezone", self.timezone), 0, 1)
+        box.addLayout(settings)
+
+        self.advanced_toggle = QToolButton()
+        self.advanced_toggle.setText(">  Advanced detection settings")
+        self.advanced_toggle.setCheckable(True)
+        self.advanced_toggle.toggled.connect(self._toggle_advanced)
+        box.addWidget(self.advanced_toggle)
+        self.advanced_panel = QWidget()
+        advanced = QVBoxLayout(self.advanced_panel)
+        advanced.setContentsMargins(0, 0, 0, 0)
+        advanced.setSpacing(9)
+        self.window_seconds = self._spin(1, 86_400, 60)
+        self.quiet_seconds = self._spin(1, 86_400, 60)
+        self.state_ttl_seconds = self._spin(1, 86_400, 300)
+        self.max_states = self._spin(1, 1_000_000, 10_000)
+        self.ssh_port = self._spin(1, 65_535, 22)
+        for label, widget in (
+            ("Failure window (seconds)", self.window_seconds),
+            ("Rearm after quiet (seconds)", self.quiet_seconds),
+            ("State lifetime (seconds)", self.state_ttl_seconds),
+            ("Maximum tracked sources", self.max_states),
+            ("SSH destination port", self.ssh_port),
+        ):
+            advanced.addLayout(self._field(label, widget))
+        self.advanced_panel.setVisible(False)
+        box.addWidget(self.advanced_panel)
+
+        self.run_button = QPushButton("Run replay  →")
+        self.run_button.setObjectName("primary")
         self.run_button.clicked.connect(self.start_replay)
-        layout.addWidget(self.run_button)
-        self.status = QLabel("Ready. Select a PCAP, an SSH log, or both.")
-        layout.addWidget(self.status)
-        self.metrics = QTextEdit()
-        self.metrics.setReadOnly(True)
-        self.metrics.setMaximumHeight(140)
-        layout.addWidget(QLabel("Replay metrics"))
-        layout.addWidget(self.metrics)
-        self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Time (UTC)", "Source", "Target", "Rule", "SYN seen"])
+        box.addWidget(self.run_button)
+        note = self._label("Analysis is local. Offline replay does not block traffic.", "muted")
+        note.setWordWrap(True)
+        box.addWidget(note)
+        box.addStretch()
+        scroll.setWidget(shell)
+        return scroll
+
+    def _investigation(self) -> QWidget:
+        content = QWidget()
+        box = QVBoxLayout(content)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(15)
+
+        top = QHBoxLayout()
+        heading = QVBoxLayout()
+        heading.setSpacing(2)
+        heading.addWidget(self._label("INVESTIGATION OVERVIEW", "eyebrow"))
+        heading.addWidget(self._label("Replay findings", "sectionTitle"))
+        top.addLayout(heading)
+        top.addStretch()
+        self.export_button = QPushButton("Export JSON")
+        self.export_button.setEnabled(False)
+        self.export_button.clicked.connect(self.export_json)
+        top.addWidget(self.export_button)
+        box.addLayout(top)
+
+        cards = QHBoxLayout()
+        cards.setSpacing(11)
+        self.cards = {
+            "alerts": MetricCard("Alerts", "Detected bursts"),
+            "failures": MetricCard("Failed logins", "Authentication log"),
+            "syn": MetricCard("SSH SYN", "PCAP observations"),
+            "evictions": MetricCard("Evictions", "State capacity"),
+        }
+        for card in self.cards.values():
+            cards.addWidget(card, 1)
+        box.addLayout(cards)
+
+        self.status = QLabel("Ready. Choose evidence files and run a replay.")
+        self.status.setObjectName("status")
+        box.addWidget(self.status)
+
+        splitter = QSplitter(Qt.Orientation.Vertical)
+        splitter.setChildrenCollapsible(False)
+        splitter.addWidget(self._alert_panel())
+        splitter.addWidget(self._evidence_panel())
+        splitter.setSizes([230, 410])
+        box.addWidget(splitter, 1)
+        return content
+
+    def _alert_panel(self) -> QFrame:
+        panel = QFrame()
+        panel.setObjectName("surface")
+        box = QVBoxLayout(panel)
+        box.setContentsMargins(15, 15, 15, 13)
+        box.setSpacing(10)
+        heading = QHBoxLayout()
+        heading.addWidget(self._label("Alerts", "sectionTitle"))
+        heading.addStretch()
+        self.alert_filter = QLineEdit()
+        self.alert_filter.setPlaceholderText("Filter source, target, rule…")
+        self.alert_filter.setFixedWidth(240)
+        self.alert_filter.textChanged.connect(self._populate_table)
+        heading.addWidget(self.alert_filter)
+        box.addLayout(heading)
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(["TIME (UTC)", "SEVERITY", "SOURCE", "TARGET", "FAILURES", "SSH SYN"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self.show_selected_alert)
-        layout.addWidget(self.table)
-        self.details = QTextEdit()
-        self.details.setReadOnly(True)
-        self.details.setMaximumHeight(180)
-        layout.addWidget(QLabel("Selected alert evidence"))
-        layout.addWidget(self.details)
-        self.setCentralWidget(body)
+        box.addWidget(self.table, 1)
+        self.table_hint = self._label("No replay yet. Alerts will appear here after analysis.", "muted")
+        box.addWidget(self.table_hint)
+        return panel
 
-    def _file_row(self, field: QLineEdit, filter_text: str) -> QWidget:
-        row = QWidget()
-        row_layout = QHBoxLayout(row)
-        row_layout.setContentsMargins(0, 0, 0, 0)
-        row_layout.addWidget(field)
-        button = QPushButton("Browse…")
+    def _evidence_panel(self) -> QFrame:
+        panel = QFrame()
+        panel.setObjectName("surface")
+        box = QVBoxLayout(panel)
+        box.setContentsMargins(15, 13, 15, 13)
+        box.setSpacing(7)
+        header = QHBoxLayout()
+        header.addWidget(self._label("Selected alert evidence", "sectionTitle"))
+        header.addStretch()
+        self.evidence_badge = self._label("NO SELECTION", "eyebrow")
+        header.addWidget(self.evidence_badge)
+        box.addLayout(header)
+        self.details = QPlainTextEdit()
+        self.details.setReadOnly(True)
+        self.details.setPlainText("Select an alert to inspect its source, timing, and detection path.")
+        box.addWidget(self.details, 1)
+        self.health = self._label("Run health appears after replay. Capture loss is unknown for offline PCAPs.", "muted")
+        self.health.setWordWrap(True)
+        box.addWidget(self.health)
+        return panel
+
+    @staticmethod
+    def _label(text: str, role: str) -> QLabel:
+        label = QLabel(text)
+        label.setObjectName(role)
+        return label
+
+    @staticmethod
+    def _spin(low: int, high: int, value: int) -> QSpinBox:
+        spin = QSpinBox()
+        spin.setRange(low, high)
+        spin.setValue(value)
+        return spin
+
+    def _field(self, label: str, widget: QWidget) -> QVBoxLayout:
+        field = QVBoxLayout()
+        field.setSpacing(5)
+        field.addWidget(self._label(label, "fieldLabel"))
+        field.addWidget(widget)
+        return field
+
+    def _file_input(self, label: str, field: QLineEdit, filter_text: str) -> QVBoxLayout:
+        group = QVBoxLayout()
+        group.setSpacing(5)
+        group.addWidget(self._label(label, "fieldLabel"))
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        row.addWidget(field, 1)
+        button = QPushButton("Browse")
         button.clicked.connect(lambda: self._browse(field, filter_text))
-        row_layout.addWidget(button)
-        return row
+        row.addWidget(button)
+        group.addLayout(row)
+        return group
+
+    def _toggle_advanced(self, shown: bool) -> None:
+        self.advanced_panel.setVisible(shown)
+        self.advanced_toggle.setText(("v" if shown else ">") + "  Advanced detection settings")
 
     def _browse(self, field: QLineEdit, filter_text: str) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Choose evidence file", "", filter_text)
@@ -122,8 +385,16 @@ class MainWindow(QMainWindow):
             return
         try:
             local_tz = parse_timezone(self.timezone.text().strip())
+            config = DetectorConfig(
+                failure_threshold=self.threshold.value(),
+                window_seconds=self.window_seconds.value(),
+                quiet_seconds=self.quiet_seconds.value(),
+                state_ttl_seconds=self.state_ttl_seconds.value(),
+                max_states=self.max_states.value(),
+                ssh_port=self.ssh_port.value(),
+            )
         except ValueError as error:
-            QMessageBox.warning(self, "Invalid timezone", str(error))
+            QMessageBox.warning(self, "Invalid replay settings", str(error))
             return
         settings = {
             "pcap_path": self.pcap.text().strip() or None,
@@ -131,37 +402,121 @@ class MainWindow(QMainWindow):
             "target_ip": self.target.text().strip(),
             "year": self.year.value(),
             "local_tz": local_tz,
-            "config": DetectorConfig(failure_threshold=self.threshold.value()),
+            "config": config,
         }
+        self.result = None
+        self.alerts = ()
+        for card in self.cards.values():
+            card.value.setText("—")
+        self._populate_table()
+        self.table_hint.setText("Analyzing evidence…")
+        self.health.setText("Run health appears after replay. Capture loss is unknown for offline PCAPs.")
         self.run_button.setEnabled(False)
+        self.export_button.setEnabled(False)
         self.status.setText("Replaying evidence…")
+        self.status_pill.setText("ANALYZING")
         self.worker = ReplayWorker(settings)
         self.worker.completed.connect(self.finish_replay)
         self.worker.failed.connect(self.fail_replay)
         self.worker.start()
 
-    def finish_replay(self, result: object) -> None:
+    def finish_replay(self, result: ReplayResult) -> None:
         self.run_button.setEnabled(True)
+        self.export_button.setEnabled(True)
+        self.result = result
         self.alerts = result.alerts
-        self.status.setText(f"Replay complete: {result.metrics.alerts_emitted} alert(s).")
-        self.metrics.setPlainText(json.dumps(result.metrics.to_dict(), indent=2))
-        self.table.setRowCount(len(self.alerts))
-        for row, alert in enumerate(self.alerts):
-            values = [alert.timestamp.isoformat(), alert.source_ip, alert.target, alert.rule, "yes" if alert.network_syn_seen else "no"]
-            for column, value in enumerate(values):
-                self.table.setItem(row, column, QTableWidgetItem(value))
-        if result.alerts_truncated:
-            self.status.setText(self.status.text() + " Showing the latest 500 alerts.")
+        metrics = result.metrics
+        self.cards["alerts"].value.setText(str(metrics.alerts_emitted))
+        self.cards["failures"].value.setText(str(metrics.auth_failures))
+        self.cards["syn"].value.setText(str(metrics.ssh_syn_seen))
+        self.cards["evictions"].value.setText(str(metrics.state_evictions))
+        self.status_pill.setText("REPLAY COMPLETE")
+        suffix = " Showing the latest 500 alerts." if result.alerts_truncated else ""
+        self.status.setText(f"Replay complete in {metrics.replay_seconds:.2f}s · {metrics.alerts_emitted} alert(s).{suffix}")
+        memory = f"{metrics.peak_rss_mb:.1f} MB" if metrics.peak_rss_mb is not None else "unavailable"
+        self.health.setText(
+            f"Run health  ·  {metrics.packets_seen} packets  ·  {metrics.auth_successes} successful logins  ·  "
+            f"{metrics.state_expirations} expired states  ·  peak memory {memory}  ·  capture loss unknown"
+        )
+        self._populate_table()
 
     def fail_replay(self, message: str) -> None:
         self.run_button.setEnabled(True)
-        self.status.setText("Replay failed.")
+        self.export_button.setEnabled(self.result is not None)
+        self.status.setText("Replay failed. Check the input files and settings.")
+        self.status_pill.setText("REPLAY FAILED")
         QMessageBox.critical(self, "Replay error", message)
+
+    def _populate_table(self) -> None:
+        query = self.alert_filter.text().strip().casefold()
+        self.table.setRowCount(0)
+        shown = 0
+        for index, alert in enumerate(self.alerts):
+            if query and query not in f"{alert.source_ip} {alert.target} {alert.rule} {alert.severity}".casefold():
+                continue
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+            values = (
+                alert.timestamp.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+                alert.severity.upper(),
+                alert.source_ip,
+                alert.target,
+                str(alert.failure_count),
+                "Seen" if alert.network_syn_seen else "Not seen",
+            )
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                item.setData(Qt.ItemDataRole.UserRole, index)
+                if column == 1:
+                    item.setForeground(QColor("#ffb77b" if alert.severity == "high" else "#79dbe7"))
+                self.table.setItem(row, column, item)
+            shown += 1
+        self.table_hint.setText(
+            f"Showing {shown} of {len(self.alerts)} retained alerts."
+            if self.alerts else "No alerts found in this replay."
+            if self.result is not None else "No replay yet. Alerts will appear here after analysis."
+        )
+        if shown:
+            self.table.selectRow(0)
+        else:
+            self.evidence_badge.setText("NO SELECTION")
+            self.details.setPlainText("No matching alert. Clear the filter or run another replay.")
 
     def show_selected_alert(self) -> None:
         row = self.table.currentRow()
-        if 0 <= row < len(self.alerts):
-            self.details.setPlainText(json.dumps(self.alerts[row].to_dict(), indent=2))
+        if row < 0:
+            return
+        item = self.table.item(row, 0)
+        if item is None:
+            return
+        index = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(index, int) or not 0 <= index < len(self.alerts):
+            return
+        alert = self.alerts[index]
+        self.evidence_badge.setText(alert.severity.upper() + " SEVERITY")
+        timeline = "\n".join(f"  {number}. {stamp}" for number, stamp in enumerate(alert.evidence_times, 1))
+        self.details.setPlainText(
+            f"{alert.rule}  ·  {alert.source_ip} → {alert.target}\n\n"
+            f"{alert.explanation}\n\n"
+            f"First-to-alert time: {alert.detection_latency_seconds:.1f} seconds  |  "
+            f"SSH SYN in window: {'yes' if alert.network_syn_seen else 'not observed'}\n\n"
+            f"Authentication failure timestamps\n{timeline}"
+        )
+
+    def export_json(self) -> None:
+        if self.result is None:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Export replay JSON", "argus-replay.json", "JSON files (*.json)")
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as stream:
+                json.dump(self.result.to_dict(), stream, indent=2)
+                stream.write("\n")
+        except OSError as error:
+            QMessageBox.critical(self, "Export failed", str(error))
+            return
+        self.status.setText(f"Replay JSON exported to {path}")
 
 
 def launch() -> int:
