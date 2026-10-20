@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from .detector import DetectorConfig
+from .capture_metadata import load_capture_metadata
 from .ingest import parse_timezone
 from .models import Alert, ReplayResult
 from .replay import run_replay
@@ -767,6 +768,9 @@ class MainWindow(QMainWindow):
         box.addWidget(self._label("Evidence sources", "pageTitle"))
         box.addWidget(self._label("Choose a saved EVE-NG capture, a protected host's OpenSSH log, or both.", "muted"))
         form_panel, form = self._surface("Replay inputs")
+        self.capture_metadata = QLineEdit()
+        self.capture_metadata.setPlaceholderText("capture-metadata.txt (fills DHCP target and time settings)")
+        form.addLayout(self._file_input("Capture metadata", self.capture_metadata, "Metadata files (*.txt);;All files (*)"))
         self.pcap = QLineEdit()
         self.pcap.setPlaceholderText("eve-ng-capture.pcap")
         form.addLayout(self._file_input("EVE-NG PCAP", self.pcap, "PCAP files (*.pcap *.pcapng);;All files (*)"))
@@ -849,6 +853,18 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(self, "Choose evidence file", "", filter_text)
         if path:
             field.setText(path)
+            if field is self.capture_metadata:
+                try:
+                    self._apply_capture_metadata()
+                except (OSError, ValueError) as error:
+                    QMessageBox.warning(self, "Invalid capture metadata", str(error))
+
+    def _apply_capture_metadata(self) -> None:
+        metadata = load_capture_metadata(self.capture_metadata.text().strip())
+        self.target.setText(metadata.target_ip)
+        self.year.setValue(metadata.year)
+        self.timezone.setText(metadata.log_timezone)
+        self.ssh_port.setValue(metadata.ssh_port)
 
     def _nav_to(self, index: int) -> None:
         self.pages.setCurrentIndex(index)
@@ -1140,6 +1156,14 @@ class MainWindow(QMainWindow):
     def start_replay(self) -> None:
         if self.worker is not None and self.worker.isRunning():
             return
+        if self.capture_metadata.text().strip():
+            try:
+                self._apply_capture_metadata()
+            except (OSError, ValueError) as error:
+                self._nav_to(4)
+                self._settings_to(0)
+                QMessageBox.warning(self, "Invalid capture metadata", str(error))
+                return
         if not self.target.text().strip() or not (self.pcap.text().strip() or self.auth_log.text().strip()):
             self._nav_to(4)
             self._settings_to(0)

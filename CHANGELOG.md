@@ -10,4 +10,5 @@
 - Added UTC alert-activity and attack-type graphs, scoped search, and an attack dropdown. Replaced row-selected details with a scrollable list of every retained alert, and removed the visible logo and ARGUS title. ManageEngine EventLog Analyzer informed the dashboard structure.
 - Reworked the desktop shell around the user's EventLog Analyzer screenshots: light dashboard, top navigation, focused Reports and Correlation views, full-width Alerts, contextual Settings, and a compact dark theme. Each page uses existing v1 replay data.
 - Added an EVE-NG evidence preflight command, protected-target PCAP filtering, PCAPNG and journal timestamp checks, and target/client lab scripts with a first-trial runbook.
+- Added DHCP-aware target capture, metadata-driven CLI and GUI replay, and an isolated lab DHCP/DNS setup guide.
 - Actual EVE-NG trial results remain pending.

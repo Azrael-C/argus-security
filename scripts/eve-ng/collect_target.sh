@@ -3,7 +3,7 @@
 set -euo pipefail
 
 if [[ $# -lt 4 || $# -gt 5 ]]; then
-  echo "Usage: sudo bash collect_target.sh INTERFACE TARGET_IP DURATION_SECONDS OUTPUT_DIR [SSH_PORT]" >&2
+  echo "Usage: sudo bash collect_target.sh INTERFACE TARGET_IP|auto DURATION_SECONDS OUTPUT_DIR [SSH_PORT]" >&2
   exit 2
 fi
 interface=$1
@@ -24,10 +24,21 @@ if [[ ! $ssh_port =~ ^[0-9]+$ ]] || (( ssh_port < 1 || ssh_port > 65535 )); then
   echo "SSH_PORT must be between 1 and 65535." >&2
   exit 2
 fi
-for program in tcpdump journalctl sha256sum; do
+for program in ip awk tcpdump journalctl sha256sum; do
   command -v "$program" >/dev/null || { echo "Missing command: $program" >&2; exit 2; }
 done
 ip link show dev "$interface" >/dev/null
+mapfile -t addresses < <(ip -o -4 addr show dev "$interface" scope global | awk '{split($4, address, "/"); print address[1]}')
+if [[ $target_ip == auto ]]; then
+  if (( ${#addresses[@]} != 1 )); then
+    echo "Expected one IPv4 address on $interface; found ${#addresses[@]}. Check DHCP or supply TARGET_IP explicitly." >&2
+    exit 2
+  fi
+  target_ip=${addresses[0]}
+elif [[ ! " ${addresses[*]} " == *" $target_ip "* ]]; then
+  echo "TARGET_IP $target_ip is not assigned to $interface." >&2
+  exit 2
+fi
 mkdir -p -- "$output_dir"
 
 start=$(date '+%Y-%m-%d %H:%M:%S')
@@ -51,11 +62,11 @@ end=$(date '+%Y-%m-%d %H:%M:%S')
 journalctl -t sshd -t sshd-session --since "$start" --until "$end" \
   --output=short-iso --no-pager >"$output_dir/auth.log"
 printf 'capture_start=%s\ncapture_end=%s\ninterface=%s\ntarget_ip=%s\nssh_port=%s\nlog_timezone=%s\n' \
-  "$start" "$end" "$interface" "$target_ip" "$ssh_port" "$(date +%z)" \
+  "$start" "$end" "$interface" "$target_ip" "$ssh_port" "$(date +%:z)" \
   >"$output_dir/capture-metadata.txt"
 (
   cd "$output_dir"
-  sha256sum eve-ng.pcap auth.log tcpdump-stats.txt >SHA256SUMS
+  sha256sum eve-ng.pcap auth.log tcpdump-stats.txt capture-metadata.txt >SHA256SUMS
 )
 echo "Saved $output_dir/eve-ng.pcap and $output_dir/auth.log"
 cat "$output_dir/tcpdump-stats.txt"

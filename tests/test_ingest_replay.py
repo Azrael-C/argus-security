@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 from scapy.all import Ether, IP, TCP, wrpcap
 from scapy.utils import PcapNgWriter
 
+from argus_security.capture_metadata import load_capture_metadata
+from argus_security.cli import main
 from argus_security.detector import DetectorConfig
 from argus_security.evaluation import evaluate
 from argus_security.ingest import auth_events, parse_timezone, pcap_events
@@ -104,6 +106,28 @@ def test_preflight_reports_hashes_counts_and_time_alignment(tmp_path):
     assert len(report["inputs"]["pcap"]["sha256"]) == 64
     assert report["ranges_utc"]["gap_seconds"] == 1.0
     assert report["warnings"] == []
+
+
+def test_dhcp_capture_metadata_drives_inspect_and_replay_without_target_flags(tmp_path):
+    pcap, auth = _fixture(tmp_path)
+    metadata_path = tmp_path / "capture-metadata.txt"
+    metadata_path.write_text(
+        "capture_start=2026-10-19 12:00:00\n"
+        "target_ip=10.10.20.10\nssh_port=22\nlog_timezone=+0000\n",
+        encoding="utf-8",
+    )
+    metadata = load_capture_metadata(metadata_path)
+    assert (metadata.target_ip, metadata.year, metadata.log_timezone) == ("10.10.20.10", 2026, "+00:00")
+    preflight = tmp_path / "preflight.json"
+    result = tmp_path / "replay.json"
+    assert main(["inspect", "--pcap", str(pcap), "--auth-log", str(auth),
+                 "--metadata", str(metadata_path), "--output", str(preflight)]) == 0
+    assert main(["replay", "--pcap", str(pcap), "--auth-log", str(auth),
+                 "--metadata", str(metadata_path), "--output", str(result)]) == 0
+    assert json.loads(preflight.read_text(encoding="utf-8"))["target_ip"] == "10.10.20.10"
+    assert json.loads(result.read_text(encoding="utf-8"))["metrics"]["alerts_emitted"] == 1
+    assert main(["inspect", "--pcap", str(pcap), "--metadata", str(metadata_path),
+                 "--target", "10.10.20.99"]) == 2
 
 
 def test_pcap_ignores_ssh_to_another_target(tmp_path):

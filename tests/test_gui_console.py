@@ -14,7 +14,7 @@ from argus_security.gui import MainWindow
 from argus_security.models import Alert, ReplayMetrics, ReplayResult
 
 
-def test_console_pages_and_filters_share_the_replay_result():
+def test_console_pages_and_filters_share_the_replay_result(tmp_path):
     app = QApplication.instance() or QApplication([])
     now = datetime(2026, 10, 19, 12, 0, tzinfo=timezone.utc)
     alerts = (
@@ -59,4 +59,15 @@ def test_console_pages_and_filters_share_the_replay_result():
     window._nav_to(4)
     assert window.pages.currentIndex() == 4
     assert window.threshold.value() == 5
+    metadata_path = tmp_path / "capture-metadata.txt"
+    metadata_path.write_text(
+        "capture_start=2026-10-19 20:00:00\n"
+        "target_ip=10.10.20.10\nssh_port=2222\nlog_timezone=+08:00\n",
+        encoding="utf-8",
+    )
+    window.capture_metadata.setText(str(metadata_path))
+    window._apply_capture_metadata()
+    assert window.target.text() == "10.10.20.10"
+    assert window.ssh_port.value() == 2222
+    assert window.timezone.text() == "+08:00"
     window.close()

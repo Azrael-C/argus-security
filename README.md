@@ -22,19 +22,21 @@ You can also build a runnable Python zipapp without a package build tool: `pytho
 Replay evidence exported from an EVE-NG lab:
 
 ```text
-argus inspect --pcap eve-ng.pcap --auth-log auth.log --target 10.10.20.10 --year 2026 --timezone +08:00 --output preflight.json
-argus replay --pcap eve-ng.pcap --auth-log auth.log --target 10.10.20.10 --year 2026 --timezone +08:00 --database argus.sqlite --output replay.json
+argus inspect --pcap eve-ng.pcap --auth-log auth.log --metadata capture-metadata.txt --output preflight.json
+argus replay --pcap eve-ng.pcap --auth-log auth.log --metadata capture-metadata.txt --database argus.sqlite --output replay.json
 argus evaluate --result replay.json --manifest trial-manifest.json --output evaluation.json
 argus gui
 ```
 
 The desktop console has Dashboard, Reports, Correlation, Alerts, and Settings pages. It shows replay totals, UTC trends, source activity, attack types, and detection history. Alerts provides scoped search, an attack dropdown, a sortable table, and a scrollable evidence card for every retained alert. Settings holds evidence inputs and detector controls. The GUI export retains the latest 500 alerts and marks the result if that limit was exceeded.
 
-The `--target` value must be the protected SSH server's IP as seen in the PCAP. Use the authentication log's local timezone. EVE-NG PCAP timestamps are converted to UTC; syslog timestamps usually omit the year and timezone, so ARGUS requires `--year` and an explicit `--timezone` choice when importing a log. If the log has its own ISO timestamp with an offset, that offset takes precedence.
+The target collector can detect a DHCP address and writes `capture-metadata.txt`. Supplying that file avoids retyping the protected IP, SSH port, year, and timezone on each replay. Manual `--target`, `--year`, `--timezone`, and `--ssh-port` arguments remain available when no metadata file exists. The target IP must match the protected SSH server as seen in the PCAP. Packet timestamps are converted to UTC; ISO log timestamps with an offset use their own offset.
 
 SSH authentication results are encrypted on the wire. ARGUS obtains failed and accepted login outcomes from the protected server's OpenSSH log. The PCAP supplies network context, including whether an SSH SYN from the source was seen near the alert. A log-only replay still detects failure bursts; a PCAP-only replay reports network metadata but cannot detect authentication failures.
 
 For the first lab run, follow the [EVE-NG quickstart](docs/versions/v1/EVE_NG_QUICKSTART.md). It includes target-side capture and bounded failed-login scripts, evidence transfer, preflight checks, replay, GUI review, and manifest evaluation. The `lab/` directory is ignored by Git so imported captures and results remain local.
+
+For dynamic addressing, follow the [DHCP and DNS setup](docs/versions/v1/DHCP_SETUP.md). The collector uses `auto` to record the target's current lease, and the test client can use a lab DNS name.
 
 ## Version documentation
 
@@ -43,6 +45,7 @@ For the first lab run, follow the [EVE-NG quickstart](docs/versions/v1/EVE_NG_QU
 - [Architecture](docs/versions/v1/ARCHITECTURE.md)
 - [EVE-NG test plan](docs/versions/v1/EVE_NG_TEST_PLAN.md)
 - [First EVE-NG trial quickstart](docs/versions/v1/EVE_NG_QUICKSTART.md)
+- [DHCP and DNS lab setup](docs/versions/v1/DHCP_SETUP.md)
 - [Test results](docs/versions/v1/RESULTS.md)
 - [Investigation UI](docs/versions/v1/UI.md)
 - [Interface design rules](DESIGN.md)

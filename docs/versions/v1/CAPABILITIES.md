@@ -10,6 +10,7 @@ ARGUS `0.1.0` is an offline SSH intrusion investigation prototype for evidence c
 | OpenSSH log import | Streams common `Failed` and `Accepted` login lines from syslog or `journalctl --output=short-iso`, including `sshd-session` lines. |
 | Time normalization | Converts packet and authentication timestamps to UTC; accepts an explicit year and timezone for syslog lines that omit them. |
 | Evidence preflight | The `inspect` command reports SHA-256 hashes, file sizes, relevant event counts, UTC ranges, source IPs, and warnings about missing or mismatched evidence. |
+| DHCP-aware target setup | The collector records the target's current leased IPv4 address; CLI and GUI can load its metadata instead of requiring the operator to re-enter IP, port, year, and timezone. |
 | EVE-NG collection kit | Scripts capture traffic and the target's SSH journal and generate a bounded failed-password trial. The runbook explains import and review. |
 
 ## Detection and investigation

@@ -3,10 +3,10 @@
 set -euo pipefail
 
 if [[ $# -lt 3 || $# -gt 4 ]]; then
-  echo "Usage: bash ssh_failures.sh TARGET_IP USERNAME ATTEMPTS [SSH_PORT]" >&2
+  echo "Usage: bash ssh_failures.sh TARGET_HOST_OR_IP USERNAME ATTEMPTS [SSH_PORT]" >&2
   exit 2
 fi
-target_ip=$1
+target_host=$1
 username=$2
 attempts=$3
 ssh_port=${4:-22}
@@ -28,7 +28,7 @@ for (( number=1; number<=attempts; number++ )); do
       -o NumberOfPasswordPrompts=1 \
       -o ConnectTimeout=5 \
       -o StrictHostKeyChecking=accept-new \
-      "$username@$target_ip" true >/dev/null 2>&1; then
+      "$username@$target_host" true >/dev/null 2>&1; then
     echo "Attempt $number unexpectedly succeeded; stop and check the lab account." >&2
     exit 1
   else

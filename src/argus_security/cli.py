@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import sys
-from datetime import datetime
+from datetime import datetime, tzinfo
 from pathlib import Path
 
+from .capture_metadata import load_capture_metadata
 from .detector import DetectorConfig
 from .evaluation import evaluate
 from .ingest import parse_timezone
@@ -23,7 +25,8 @@ def build_parser() -> argparse.ArgumentParser:
     replay = commands.add_parser("replay", help="replay EVE-NG PCAP and OpenSSH log evidence")
     replay.add_argument("--pcap", type=Path)
     replay.add_argument("--auth-log", type=Path)
-    replay.add_argument("--target", required=True, help="protected host IP address")
+    replay.add_argument("--target", help="protected host IP address; omitted when --metadata is supplied")
+    replay.add_argument("--metadata", type=Path, help="capture-metadata.txt from the target collector")
     replay.add_argument("--year", type=int, help="year for syslog lines without a year")
     replay.add_argument("--timezone", help="timezone for log timestamps without an offset")
     replay.add_argument("--threshold", type=int, default=5)
@@ -31,17 +34,18 @@ def build_parser() -> argparse.ArgumentParser:
     replay.add_argument("--quiet", type=int, default=60)
     replay.add_argument("--ttl", type=int, default=300)
     replay.add_argument("--max-states", type=int, default=10_000)
-    replay.add_argument("--ssh-port", type=int, default=22)
+    replay.add_argument("--ssh-port", type=int)
     replay.add_argument("--database", type=Path)
     replay.add_argument("--output", type=Path, help="save the replay JSON to this path")
 
     inspect = commands.add_parser("inspect", help="check imported EVE-NG evidence before replay")
     inspect.add_argument("--pcap", type=Path)
     inspect.add_argument("--auth-log", type=Path)
-    inspect.add_argument("--target", required=True, help="protected host IP address")
+    inspect.add_argument("--target", help="protected host IP address; omitted when --metadata is supplied")
+    inspect.add_argument("--metadata", type=Path, help="capture-metadata.txt from the target collector")
     inspect.add_argument("--year", type=int, help="year for syslog lines without a year")
     inspect.add_argument("--timezone", help="timezone for log timestamps without an offset")
-    inspect.add_argument("--ssh-port", type=int, default=22)
+    inspect.add_argument("--ssh-port", type=int)
     inspect.add_argument("--output", type=Path, help="save the preflight JSON to this path")
 
     check = commands.add_parser("evaluate", help="score a replay against a labeled trial manifest")
@@ -79,6 +83,25 @@ def _alert_from_dict(value: dict) -> Alert:
     )
 
 
+def _evidence_options(args: argparse.Namespace, parser: argparse.ArgumentParser) -> tuple[str, int, tzinfo, int]:
+    metadata = load_capture_metadata(args.metadata) if args.metadata is not None else None
+    if args.target is None and metadata is None:
+        parser.error("--target or --metadata is required")
+    target = str(ipaddress.ip_address(args.target)) if args.target is not None else metadata.target_ip
+    if metadata is not None and args.target is not None and target != metadata.target_ip:
+        raise ValueError("--target differs from capture metadata target_ip")
+    if metadata is not None and args.ssh_port is not None and args.ssh_port != metadata.ssh_port:
+        raise ValueError("--ssh-port differs from capture metadata ssh_port")
+    port = args.ssh_port if args.ssh_port is not None else (metadata.ssh_port if metadata else 22)
+    year = args.year if args.year is not None else (metadata.year if metadata else None)
+    zone = args.timezone if args.timezone is not None else (metadata.log_timezone if metadata else None)
+    if args.auth_log is not None and year is None:
+        parser.error("--year is required with --auth-log unless --metadata supplies it")
+    if args.auth_log is not None and zone is None:
+        parser.error("--timezone is required with --auth-log unless --metadata supplies it")
+    return target, year if year is not None else datetime.now().year, parse_timezone(zone or "UTC"), port
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -88,39 +111,33 @@ def main(argv: list[str] | None = None) -> int:
 
             return launch()
         if args.command == "inspect":
-            if args.auth_log is not None and args.year is None:
-                parser.error("--year is required with --auth-log because syslog timestamps omit the year")
-            if args.auth_log is not None and args.timezone is None:
-                parser.error("--timezone is required with --auth-log, for example UTC or +08:00")
+            target, year, local_tz, ssh_port = _evidence_options(args, parser)
             report = inspect_evidence(
                 pcap_path=args.pcap,
                 auth_log_path=args.auth_log,
-                target_ip=args.target,
-                year=args.year or datetime.now().year,
-                local_tz=parse_timezone(args.timezone or "UTC"),
-                ssh_port=args.ssh_port,
+                target_ip=target,
+                year=year,
+                local_tz=local_tz,
+                ssh_port=ssh_port,
             )
             _write_json(report, args.output)
             return 0
         if args.command == "replay":
-            if args.auth_log is not None and args.year is None:
-                parser.error("--year is required with --auth-log because syslog timestamps omit the year")
-            if args.auth_log is not None and args.timezone is None:
-                parser.error("--timezone is required with --auth-log, for example UTC or +08:00")
+            target, year, local_tz, ssh_port = _evidence_options(args, parser)
             config = DetectorConfig(
                 failure_threshold=args.threshold,
                 window_seconds=args.window,
                 quiet_seconds=args.quiet,
                 state_ttl_seconds=args.ttl,
                 max_states=args.max_states,
-                ssh_port=args.ssh_port,
+                ssh_port=ssh_port,
             )
             result = run_replay(
                 pcap_path=args.pcap,
                 auth_log_path=args.auth_log,
-                target_ip=args.target,
-                year=args.year or datetime.now().year,
-                local_tz=parse_timezone(args.timezone or "UTC"),
+                target_ip=target,
+                year=year,
+                local_tz=local_tz,
                 config=config,
                 database_path=args.database,
             )

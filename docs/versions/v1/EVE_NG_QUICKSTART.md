@@ -4,21 +4,21 @@ This runbook starts the first **offline** ARGUS v1 test. ARGUS runs on the analy
 
 ## 1. Prepare the lab
 
-Example addresses below use target `10.10.20.10` and test client `10.10.20.5`. Replace them with the actual EVE-NG addresses and note the target interface name and SSH port. The target needs OpenSSH Server and `tcpdump`; the test client needs `sshpass`. Use a disposable account and allow password authentication for this isolated test. Record the target's timezone and confirm the target and client clocks before capture.
+Use [DHCP and lab DNS](DHCP_SETUP.md) so the target and client receive addresses automatically and the client can connect by name. Note the target interface name and SSH port. The target needs OpenSSH Server and `tcpdump`; the test client needs `sshpass`. Use a disposable account and allow password authentication for this isolated test. Record the target's timezone and confirm the target and client clocks before capture.
 
 Copy [`collect_target.sh`](../../../scripts/eve-ng/collect_target.sh) to the target and [`ssh_failures.sh`](../../../scripts/eve-ng/ssh_failures.sh) to the test client. On the target, start a 120-second capture:
 
 ```bash
-sudo bash collect_target.sh eth0 10.10.20.10 120 /tmp/argus-trial-01 22
+sudo bash collect_target.sh eth0 auto 120 /tmp/argus-trial-01 22
 ```
 
 While that command is capturing, run five failed logins from the client:
 
 ```bash
-bash ssh_failures.sh 10.10.20.10 labuser 5 22
+bash ssh_failures.sh argus-target.argus.test labuser 5 22
 ```
 
-The collector saves `eve-ng.pcap`, `auth.log`, `tcpdump-stats.txt`, `capture-metadata.txt`, and `SHA256SUMS`. It uses `journalctl`'s ISO timestamp format and records `tcpdump`'s capture statistics. The [Ubuntu `journalctl` manual](https://manpages.ubuntu.com/manpages/jammy/man1/journalctl.1.html) documents `short-iso`, `--since`, and `--until`; the [Ubuntu `tcpdump` manual](https://manpages.ubuntu.com/manpages/jammy/man8/tcpdump.8.html) documents `-w` and capture statistics.
+The collector saves `eve-ng.pcap`, `auth.log`, `tcpdump-stats.txt`, `capture-metadata.txt`, and `SHA256SUMS`. It detects the protected host's current IPv4 address on the selected interface and records it with the trial year, timezone, and SSH port. It uses `journalctl`'s ISO timestamp format and records `tcpdump`'s capture statistics. The [Ubuntu `journalctl` manual](https://manpages.ubuntu.com/manpages/jammy/man1/journalctl.1.html) documents `short-iso`, `--since`, and `--until`; the [Ubuntu `tcpdump` manual](https://manpages.ubuntu.com/manpages/jammy/man8/tcpdump.8.html) documents `-w` and capture statistics.
 
 The [EVE-NG capture workflow](https://eve-ng.net/images/EVE-COOK-BOOK-1.12.pdf) is another way to save a PCAP: capture the target-facing interface, stop the capture, and save it from Wireshark. Export the target's OpenSSH journal for the same time interval with `journalctl -t sshd -t sshd-session --since 'START' --until 'END' --output=short-iso --no-pager > auth.log`. ARGUS accepts PCAP and PCAPNG exports.
 
@@ -29,21 +29,21 @@ Transfer the trial files to `lab/trial-01/` in the ARGUS checkout. `lab/` is ign
 ```powershell
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[gui,test]"
-.venv\Scripts\argus.exe inspect --pcap lab/trial-01/eve-ng.pcap --auth-log lab/trial-01/auth.log --target 10.10.20.10 --year 2026 --timezone +08:00 --ssh-port 22 --output lab/trial-01/preflight.json
+.venv\Scripts\argus.exe inspect --pcap lab/trial-01/eve-ng.pcap --auth-log lab/trial-01/auth.log --metadata lab/trial-01/capture-metadata.txt --output lab/trial-01/preflight.json
 ```
 
 If a Python package build is unavailable, install [`requirements-runtime.txt`](../../../requirements-runtime.txt), run `python scripts/build_zipapp.py`, and substitute `.venv\Scripts\python.exe dist/argus-0.1.0.pyz` for `.venv\Scripts\argus.exe` in the commands below. The zipapp bundles the ARGUS source, while Scapy and PySide6 remain separate runtime packages.
 
-Use the target's actual timezone and trial year. `short-iso` lines carry their own UTC offset; the supplied timezone applies to older syslog lines that omit it. In `preflight.json`, check that `target_ssh_syn_seen` and `auth_failures` are nonzero, the source IPs are expected, and the UTC ranges are close. Read every warning before replay. The report also records input hashes. If the PCAP was captured on another link or the clocks differ, fix those inputs before judging detection.
+The metadata supplies the target's address, year, timezone, and SSH port. `short-iso` lines carry their own UTC offset; the supplied timezone applies to older syslog lines that omit it. In `preflight.json`, check that `target_ssh_syn_seen` and `auth_failures` are nonzero, the source IPs are expected, and the UTC ranges are close. Read every warning before replay. The report also records input hashes. If the PCAP was captured on another link or the clocks differ, fix those inputs before judging detection.
 
 ## 3. Replay and inspect in the GUI
 
 ```powershell
-.venv\Scripts\argus.exe replay --pcap lab/trial-01/eve-ng.pcap --auth-log lab/trial-01/auth.log --target 10.10.20.10 --year 2026 --timezone +08:00 --ssh-port 22 --database lab/trial-01/argus.sqlite --output lab/trial-01/replay.json
+.venv\Scripts\argus.exe replay --pcap lab/trial-01/eve-ng.pcap --auth-log lab/trial-01/auth.log --metadata lab/trial-01/capture-metadata.txt --database lab/trial-01/argus.sqlite --output lab/trial-01/replay.json
 .venv\Scripts\argus.exe gui
 ```
 
-In **Settings → Evidence sources**, choose the same PCAP and log, enter the protected host and timezone, then select **Run replay**. The first case should show one high-severity SSH failure-burst alert with five failure timestamps. Compare its source, target, timestamp, and SSH SYN status with `replay.json`. SQLite retains every emitted alert; the JSON and GUI retain the latest 500 and mark truncation.
+In **Settings → Evidence sources**, choose the metadata, PCAP, and log, then select **Run replay**. The metadata fills the protected host and time settings. The first case should show one high-severity SSH failure-burst alert with five failure timestamps. Compare its source, target, timestamp, and SSH SYN status with `replay.json`. SQLite retains every emitted alert; the JSON and GUI retain the latest 500 and mark truncation.
 
 ## 4. Record ground truth and evaluate
 

@@ -10,13 +10,13 @@ ARGUS v1 uses a local PySide6 console for offline EVE-NG evidence replay. The fi
 | Reports | All-event trend, source activity, or attack-type breakdown above a sortable event summary. The source dropdown narrows both chart and table. |
 | Correlation | Failed-authentication evidence trend and a detection history for the SSH brute-force rule. |
 | Alerts | Severity totals, scoped text search, attack dropdown, sortable alert table, and a scrollable evidence card for every retained alert. |
-| Settings | Evidence paths, protected host and log time settings, plus the threshold, time window, quiet period, state lifetime, capacity, and SSH port. |
+| Settings | Capture metadata, evidence paths, protected host and log time settings, plus the threshold, time window, quiet period, state lifetime, capacity, and SSH port. |
 
 The top bar has no ARGUS logo or title. It keeps **Run replay** available from every page. A result can be exported from the secondary bar. The default light theme follows the supplied screenshots; an optional dark mode remains available.
 
 ## Analyst workflow
 
-1. Open **Settings → Evidence sources** and choose a PCAP, an OpenSSH log, or both. Set the protected host, log year, and timezone.
+1. Open **Settings → Evidence sources** and choose the capture metadata, PCAP, and OpenSSH log. The metadata fills the protected host IP, year, timezone, and SSH port. Without metadata, enter those values manually.
 2. Open **Settings → Detection rule** to tune the SSH failure-burst rule if needed, then run the replay.
 3. Review the Dashboard, Reports, and Correlation pages for counts, trends, source activity, and detection history.
 4. Open Alerts to search all fields or narrow to source, target, rule, or explanation. Choose an attack type to filter the table and evidence list together. Every retained alert has its own explanation and failure timestamps; no row selection is needed.

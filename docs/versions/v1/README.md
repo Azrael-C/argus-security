@@ -18,6 +18,7 @@ The complete implemented feature list is in [CAPABILITIES.md](CAPABILITIES.md).
 - CLI JSON output, optional SQLite evidence storage, local desktop investigation dashboard, and manifest-based evaluation.
 - A streaming `inspect` preflight command that hashes imported files and reports parsed counts, UTC ranges, source IPs, and input warnings before replay.
 - Target-only PCAP SSH SYN correlation plus a bounded EVE-NG capture and trial kit. See the [first-trial quickstart](EVE_NG_QUICKSTART.md).
+- DHCP-aware capture and metadata import: the collector discovers one target IPv4 lease and the CLI/GUI reuse its IP, SSH port, year, and timezone. See the [DHCP setup](DHCP_SETUP.md).
 - A five-page desktop console with Dashboard, Reports, Correlation, Alerts, and Settings; searchable alert evidence, trend charts, detector controls, and replay JSON export. See the [UI guide](UI.md).
 
 ## Current limits

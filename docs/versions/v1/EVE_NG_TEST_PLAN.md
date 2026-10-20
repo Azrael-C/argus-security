@@ -22,12 +22,12 @@ Use separate PCAP/log files for each trial, then combine them for one end-to-end
 ## Commands
 
 ```text
-argus inspect --pcap eve-ng.pcap --auth-log auth.log --target 10.10.20.10 --year 2026 --timezone +08:00 --output preflight.json
-argus replay --pcap eve-ng.pcap --auth-log auth.log --target 10.10.20.10 --year 2026 --timezone +08:00 --database argus.sqlite --output replay.json
+argus inspect --pcap eve-ng.pcap --auth-log auth.log --metadata capture-metadata.txt --output preflight.json
+argus replay --pcap eve-ng.pcap --auth-log auth.log --metadata capture-metadata.txt --database argus.sqlite --output replay.json
 argus evaluate --result replay.json --manifest trial-manifest.json --output evaluation.json
 ```
 
-Check preflight warnings and UTC ranges before replay. Inspect the GUI with `argus gui` using the same evidence. Verify that its alert count and evidence agree with the JSON output.
+Check preflight warnings and UTC ranges before replay. Inspect the GUI with `argus gui` using the same evidence and metadata. Verify that its alert count and evidence agree with the JSON output. The [DHCP setup](DHCP_SETUP.md) avoids manual IP configuration on the target and client.
 
 ## Predeclared acceptance criteria
 
