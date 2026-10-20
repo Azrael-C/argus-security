@@ -43,6 +43,12 @@ $iso = 'C:\Users\Aki\Documents\MEGA downloads\eve-pro-prod-bm-7.2.0-18-full.iso'
 Get-FileHash -LiteralPath $iso -Algorithm SHA256
 ```
 
+If the transfer was interrupted by a reboot, resume the same file in PowerShell and rerun both checks:
+
+```powershell
+curl.exe --fail --location --continue-at - --retry 4 --retry-delay 10 --output $iso 'https://customers.eve-ng.net/eve-pro-prod-bm-7.2.0-18-full.iso'
+```
+
 Only after both checks pass, attach the ISO in VMware **VM Settings → CD/DVD → Use ISO image file** and connect it at power on. Boot the new VM and follow the EVE-NG installer. Select its new 60 GiB virtual disk, never the older CE VM disk. Use DHCP for the EVE-NG management interface during [first-boot configuration](https://www.eve-ng.net/index.php/documentation/installation/howto-configure-eve-during-first-boot/); record its assigned address. The first boot also needs a hostname, domain, NTP choice, and a new root password. Enter passwords directly at the VM console.
 
 After installation, eject the ISO and reboot from the virtual disk. Confirm the EVE-NG web interface loads at the DHCP address, then add the small guest images and build the isolated trial network described in [DHCP_SETUP.md](DHCP_SETUP.md). Record the EVE-NG release, guest image versions, topology, and measured outcomes in [RESULTS.md](RESULTS.md). Do not mark the ARGUS v1 lab gate passed from successful VM installation alone.
