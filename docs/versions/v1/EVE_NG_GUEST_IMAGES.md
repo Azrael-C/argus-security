@@ -4,7 +4,9 @@ This is the planned image preparation for the first SSH failure-burst trial. Rec
 
 ## Source image
 
-Use Canonical's [Ubuntu Server 24.04.5 LTS ISO](https://releases.ubuntu.com/24.04/ubuntu-24.04.5-live-server-amd64.iso) for the disposable Linux guests. The [published SHA-256 list](https://releases.ubuntu.com/24.04/SHA256SUMS) gives `97f3d7ffb032c3eb3b23d2c8be9cc76e60c2c1f2c0146ba5ba9fe01cafae0fd8` for this exact file. Verify the downloaded file before uploading it to EVE-NG.
+Use Canonical's [Ubuntu Server 24.04.5 LTS ISO](https://releases.ubuntu.com/24.04/ubuntu-24.04.5-live-server-amd64.iso) for the disposable Linux guests. The expected size is 4,080,486,400 bytes. The [published SHA-256 list](https://releases.ubuntu.com/24.04/SHA256SUMS) gives `97f3d7ffb032c3eb3b23d2c8be9cc76e60c2c1f2c0146ba5ba9fe01cafae0fd8` for this exact file. Verify both before uploading it to EVE-NG.
+
+**2026-10-20 host check:** The saved ISO at `C:\Users\Aki\Documents\MEGA downloads\ubuntu-24.04.5-live-server-amd64.iso` has the expected byte length and SHA-256. It has not yet been imported into EVE-NG.
 
 EVE-NG's [Linux image instructions](https://www.eve-ng.net/index.php/documentation/howtos/howto-create-own-linux-host-image/) use a `linux-...` image directory, an installer named `cdrom.iso`, and a `virtioa.qcow2` virtual disk. Use one Ubuntu Server base image, then create separate EVE-NG nodes for each lab role. Do not import an unverified, preconfigured image with unknown credentials.
 
