@@ -3,10 +3,12 @@ import sqlite3
 from datetime import datetime, timezone
 
 from scapy.all import Ether, IP, TCP, wrpcap
+from scapy.utils import PcapNgWriter
 
 from argus_security.detector import DetectorConfig
 from argus_security.evaluation import evaluate
-from argus_security.ingest import auth_events, parse_timezone
+from argus_security.ingest import auth_events, parse_timezone, pcap_events
+from argus_security.inspection import inspect_evidence
 from argus_security.models import ReplayMetrics
 from argus_security.replay import run_replay
 
@@ -55,6 +57,18 @@ def test_auth_parser_accepts_sshd_session_process_name(tmp_path):
     assert events[0].timestamp.astimezone(timezone.utc).hour == 4
 
 
+def test_auth_parser_accepts_journalctl_short_iso_offset(tmp_path):
+    auth = tmp_path / "journal.log"
+    auth.write_text(
+        "2026-10-19T20:00:01+0800 target sshd[42]: Failed password for demo from 10.10.20.5 port 45000 ssh2\n",
+        encoding="utf-8",
+    )
+    events = list(auth_events(auth, target="10.10.20.10", year=2026,
+                              local_tz=timezone.utc, metrics=ReplayMetrics()))
+    assert len(events) == 1
+    assert events[0].timestamp.astimezone(timezone.utc).hour == 12
+
+
 def test_replay_pcap_log_and_sqlite(tmp_path):
     pcap, auth = _fixture(tmp_path)
     database = tmp_path / "alerts.sqlite"
@@ -77,6 +91,43 @@ def test_replay_pcap_log_and_sqlite(tmp_path):
         assert connection.execute("SELECT count(*) FROM alerts").fetchone()[0] == 1
         saved = json.loads(connection.execute("SELECT alert_json FROM alerts").fetchone()[0])
         assert saved["source_ip"] == "10.10.20.5"
+
+
+def test_preflight_reports_hashes_counts_and_time_alignment(tmp_path):
+    pcap, auth = _fixture(tmp_path)
+    report = inspect_evidence(
+        pcap_path=pcap, auth_log_path=auth, target_ip="10.10.20.10",
+        year=2026, local_tz=timezone.utc,
+    )
+    assert report["counts"]["target_ssh_syn_seen"] == 1
+    assert report["counts"]["auth_failures"] == 5
+    assert len(report["inputs"]["pcap"]["sha256"]) == 64
+    assert report["ranges_utc"]["gap_seconds"] == 1.0
+    assert report["warnings"] == []
+
+
+def test_pcap_ignores_ssh_to_another_target(tmp_path):
+    pcap, _ = _fixture(tmp_path)
+    other = Ether() / IP(src="10.10.20.6", dst="10.10.20.99") / TCP(sport=45001, dport=22, flags="S")
+    other.time = datetime(2026, 10, 19, 12, 0, 1, tzinfo=timezone.utc).timestamp()
+    wrpcap(str(pcap), [other], append=True)
+    metrics = ReplayMetrics()
+    events = list(pcap_events(pcap, ssh_port=22, target_ip="10.10.20.10", metrics=metrics))
+    assert metrics.packets_seen == 2
+    assert metrics.ssh_syn_seen == 1
+    assert [event.target for event in events] == ["10.10.20.10"]
+
+
+def test_pcapng_export_can_be_replayed(tmp_path):
+    pcapng = tmp_path / "eve-ng.pcapng"
+    packet = Ether() / IP(src="10.10.20.5", dst="10.10.20.10") / TCP(sport=45000, dport=22, flags="S")
+    packet.time = datetime(2026, 10, 19, 12, 0, tzinfo=timezone.utc).timestamp()
+    with PcapNgWriter(str(pcapng)) as writer:
+        writer.write(packet)
+    metrics = ReplayMetrics()
+    events = list(pcap_events(pcapng, ssh_port=22, target_ip="10.10.20.10", metrics=metrics))
+    assert metrics.ssh_syn_seen == 1
+    assert events[0].timestamp == datetime(2026, 10, 19, 12, 0, tzinfo=timezone.utc)
 
 
 def test_evaluation_counts_expected_and_benign_cases(tmp_path):

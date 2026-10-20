@@ -30,14 +30,14 @@ def run_replay(
         raise ValueError("provide a PCAP, an SSH authentication log, or both")
     if max_recent_alerts < 1:
         raise ValueError("max_recent_alerts must be positive")
-    ipaddress.ip_address(target_ip)
+    target_ip = str(ipaddress.ip_address(target_ip))
 
     metrics = ReplayMetrics()
     metrics.notes.append("Offline PCAP does not contain capture-drop counters; capture_loss is unknown.")
     detector = SSHFailureDFA(config, metrics)
     sources: list = []
     if pcap_path is not None:
-        sources.append(pcap_events(pcap_path, ssh_port=config.ssh_port, metrics=metrics))
+        sources.append(pcap_events(pcap_path, ssh_port=config.ssh_port, metrics=metrics, target_ip=target_ip))
     if auth_log_path is not None:
         sources.append(auth_events(auth_log_path, target=target_ip, year=year, local_tz=local_tz, metrics=metrics))
 

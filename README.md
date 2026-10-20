@@ -17,9 +17,12 @@ python -m venv .venv
 On Linux, replace `.venv\Scripts\python.exe` with `.venv/bin/python`.
 Activate the environment before using `argus` below, or invoke `.venv\Scripts\argus.exe` on Windows and `.venv/bin/argus` on Linux.
 
+You can also build a runnable Python zipapp without a package build tool: `python scripts/build_zipapp.py`. Install [runtime dependencies](requirements-runtime.txt), then run `python dist/argus-0.1.0.pyz --help`. The zipapp contains ARGUS code; Scapy and PySide6 remain external dependencies.
+
 Replay evidence exported from an EVE-NG lab:
 
 ```text
+argus inspect --pcap eve-ng.pcap --auth-log auth.log --target 10.10.20.10 --year 2026 --timezone +08:00 --output preflight.json
 argus replay --pcap eve-ng.pcap --auth-log auth.log --target 10.10.20.10 --year 2026 --timezone +08:00 --database argus.sqlite --output replay.json
 argus evaluate --result replay.json --manifest trial-manifest.json --output evaluation.json
 argus gui
@@ -31,11 +34,15 @@ The `--target` value must be the protected SSH server's IP as seen in the PCAP. 
 
 SSH authentication results are encrypted on the wire. ARGUS obtains failed and accepted login outcomes from the protected server's OpenSSH log. The PCAP supplies network context, including whether an SSH SYN from the source was seen near the alert. A log-only replay still detects failure bursts; a PCAP-only replay reports network metadata but cannot detect authentication failures.
 
+For the first lab run, follow the [EVE-NG quickstart](docs/versions/v1/EVE_NG_QUICKSTART.md). It includes target-side capture and bounded failed-login scripts, evidence transfer, preflight checks, replay, GUI review, and manifest evaluation. The `lab/` directory is ignored by Git so imported captures and results remain local.
+
 ## Version documentation
 
 - [V1 scope and status](docs/versions/v1/README.md)
+- [V1 capabilities and limits](docs/versions/v1/CAPABILITIES.md)
 - [Architecture](docs/versions/v1/ARCHITECTURE.md)
 - [EVE-NG test plan](docs/versions/v1/EVE_NG_TEST_PLAN.md)
+- [First EVE-NG trial quickstart](docs/versions/v1/EVE_NG_QUICKSTART.md)
 - [Test results](docs/versions/v1/RESULTS.md)
 - [Investigation UI](docs/versions/v1/UI.md)
 - [Interface design rules](DESIGN.md)

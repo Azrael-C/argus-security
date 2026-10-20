@@ -6,6 +6,8 @@
 
 Detect repeated failed SSH authentications from a protected host's log, connect the alert to available PCAP metadata, and show a clear explanation to an analyst.
 
+The complete implemented feature list is in [CAPABILITIES.md](CAPABILITIES.md).
+
 ## Delivered scope
 
 - Streaming PCAP reader for SSH TCP SYN metadata.
@@ -14,6 +16,8 @@ Detect repeated failed SSH authentications from a protected host's log, connect 
 - One alert per failure burst, with timestamps, source, target, transition explanation, and time to detect.
 - Visible expiration and capacity-eviction counters; capture loss is reported as unknown for offline PCAPs.
 - CLI JSON output, optional SQLite evidence storage, local desktop investigation dashboard, and manifest-based evaluation.
+- A streaming `inspect` preflight command that hashes imported files and reports parsed counts, UTC ranges, source IPs, and input warnings before replay.
+- Target-only PCAP SSH SYN correlation plus a bounded EVE-NG capture and trial kit. See the [first-trial quickstart](EVE_NG_QUICKSTART.md).
 - A five-page desktop console with Dashboard, Reports, Correlation, Alerts, and Settings; searchable alert evidence, trend charts, detector controls, and replay JSON export. See the [UI guide](UI.md).
 
 ## Current limits
@@ -28,4 +32,4 @@ Detect repeated failed SSH authentications from a protected host's log, connect 
 
 Run the [EVE-NG test plan](EVE_NG_TEST_PLAN.md) and record results in [RESULTS.md](RESULTS.md). The version can be called EVE-NG validated only after those results meet the stated criteria.
 
-The [GUI preview](gui-preview.png) shows the local synthetic replay used for smoke testing. It is not an EVE-NG result.
+The [GUI preview](gui-preview.png) shows the local synthetic replay used for smoke testing. It is not an EVE-NG result. Follow the [quickstart](EVE_NG_QUICKSTART.md) to collect the first real lab evidence.

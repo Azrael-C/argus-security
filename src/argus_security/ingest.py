@@ -59,9 +59,8 @@ def auth_events(
             if auth is None:
                 metrics.auth_lines_skipped += 1
                 continue
-            source_ip = auth.group("source_ip")
             try:
-                ipaddress.ip_address(source_ip)
+                source_ip = str(ipaddress.ip_address(auth.group("source_ip")))
                 timestamp = _parse_timestamp(match.group("timestamp"), year, local_tz)
             except ValueError:
                 metrics.auth_lines_skipped += 1
@@ -86,33 +85,45 @@ def pcap_events(
     *,
     ssh_port: int,
     metrics: ReplayMetrics,
+    target_ip: str | None = None,
 ) -> Iterator[EvidenceEvent]:
-    """Yield only SSH TCP SYN metadata; do not retain packets or payloads."""
+    """Yield protected-host SSH TCP SYN metadata; do not retain payloads."""
     from scapy.all import IP, IPv6, TCP, PcapReader
+    from scapy.error import Scapy_Exception
 
-    reader = PcapReader(str(path))
     try:
-        for packet in reader:
-            metrics.packets_seen += 1
-            if TCP not in packet:
-                continue
-            tcp = packet[TCP]
-            if int(tcp.dport) != ssh_port or int(tcp.flags) & 0x12 != 0x02:
-                continue
-            if IP in packet:
-                source_ip, target = packet[IP].src, packet[IP].dst
-            elif IPv6 in packet:
-                source_ip, target = packet[IPv6].src, packet[IPv6].dst
-            else:
-                continue
-            metrics.ssh_syn_seen += 1
-            yield EvidenceEvent(
-                timestamp=datetime.fromtimestamp(float(packet.time), timezone.utc),
-                kind="tcp_syn",
-                source_ip=source_ip,
-                target=target,
-                destination_port=ssh_port,
-                source="pcap",
-            )
+        reader = PcapReader(str(path))
+    except (OSError, Scapy_Exception) as error:
+        raise ValueError(f"cannot read PCAP {path}: {error}") from error
+    try:
+        try:
+            for packet in reader:
+                metrics.packets_seen += 1
+                if TCP not in packet:
+                    continue
+                tcp = packet[TCP]
+                if int(tcp.dport) != ssh_port or int(tcp.flags) & 0x12 != 0x02:
+                    continue
+                if IP in packet:
+                    source_ip, target = packet[IP].src, packet[IP].dst
+                elif IPv6 in packet:
+                    source_ip, target = packet[IPv6].src, packet[IPv6].dst
+                else:
+                    continue
+                source_ip = str(ipaddress.ip_address(source_ip))
+                target = str(ipaddress.ip_address(target))
+                if target_ip is not None and target != target_ip:
+                    continue
+                metrics.ssh_syn_seen += 1
+                yield EvidenceEvent(
+                    timestamp=datetime.fromtimestamp(float(packet.time), timezone.utc),
+                    kind="tcp_syn",
+                    source_ip=source_ip,
+                    target=target,
+                    destination_port=ssh_port,
+                    source="pcap",
+                )
+        except (OSError, Scapy_Exception) as error:
+            raise ValueError(f"cannot read PCAP {path}: {error}") from error
     finally:
         reader.close()

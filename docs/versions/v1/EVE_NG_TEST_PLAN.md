@@ -2,7 +2,7 @@
 
 ## Lab topology
 
-Use an isolated EVE-NG network with (1) an Ubuntu SSH target, (2) one benign SSH client, (3) one controlled test client, and (4) a capture point on the target link. Record the node images, IPs, timezones, OpenSSH version, capture command, ARGUS commit, and capture start/end times before running trials.
+Use an isolated EVE-NG network with (1) an Ubuntu SSH target, (2) one benign SSH client, (3) one controlled test client, and (4) a capture point on the target link. Record the node images, IPs, timezones, OpenSSH version, capture command, ARGUS commit, and capture start/end times before running trials. The [first-trial quickstart](EVE_NG_QUICKSTART.md) gives executable collection and replay steps.
 
 Capture the target link to PCAP and export the target's OpenSSH authentication log for the same interval. Keep the original files and record SHA-256 hashes. Normalize clocks or document their offset. The test operator must identify expected attack windows independently of ARGUS output.
 
@@ -22,11 +22,12 @@ Use separate PCAP/log files for each trial, then combine them for one end-to-end
 ## Commands
 
 ```text
+argus inspect --pcap eve-ng.pcap --auth-log auth.log --target 10.10.20.10 --year 2026 --timezone +08:00 --output preflight.json
 argus replay --pcap eve-ng.pcap --auth-log auth.log --target 10.10.20.10 --year 2026 --timezone +08:00 --database argus.sqlite --output replay.json
 argus evaluate --result replay.json --manifest trial-manifest.json --output evaluation.json
 ```
 
-Inspect the GUI with `argus gui` using the same evidence. Verify that its alert count and evidence agree with the JSON output.
+Check preflight warnings and UTC ranges before replay. Inspect the GUI with `argus gui` using the same evidence. Verify that its alert count and evidence agree with the JSON output.
 
 ## Predeclared acceptance criteria
 

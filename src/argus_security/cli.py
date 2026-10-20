@@ -11,6 +11,7 @@ from pathlib import Path
 from .detector import DetectorConfig
 from .evaluation import evaluate
 from .ingest import parse_timezone
+from .inspection import inspect_evidence
 from .models import Alert
 from .replay import run_replay
 
@@ -33,6 +34,15 @@ def build_parser() -> argparse.ArgumentParser:
     replay.add_argument("--ssh-port", type=int, default=22)
     replay.add_argument("--database", type=Path)
     replay.add_argument("--output", type=Path, help="save the replay JSON to this path")
+
+    inspect = commands.add_parser("inspect", help="check imported EVE-NG evidence before replay")
+    inspect.add_argument("--pcap", type=Path)
+    inspect.add_argument("--auth-log", type=Path)
+    inspect.add_argument("--target", required=True, help="protected host IP address")
+    inspect.add_argument("--year", type=int, help="year for syslog lines without a year")
+    inspect.add_argument("--timezone", help="timezone for log timestamps without an offset")
+    inspect.add_argument("--ssh-port", type=int, default=22)
+    inspect.add_argument("--output", type=Path, help="save the preflight JSON to this path")
 
     check = commands.add_parser("evaluate", help="score a replay against a labeled trial manifest")
     check.add_argument("--result", type=Path, required=True)
@@ -77,6 +87,21 @@ def main(argv: list[str] | None = None) -> int:
             from .gui import launch
 
             return launch()
+        if args.command == "inspect":
+            if args.auth_log is not None and args.year is None:
+                parser.error("--year is required with --auth-log because syslog timestamps omit the year")
+            if args.auth_log is not None and args.timezone is None:
+                parser.error("--timezone is required with --auth-log, for example UTC or +08:00")
+            report = inspect_evidence(
+                pcap_path=args.pcap,
+                auth_log_path=args.auth_log,
+                target_ip=args.target,
+                year=args.year or datetime.now().year,
+                local_tz=parse_timezone(args.timezone or "UTC"),
+                ssh_port=args.ssh_port,
+            )
+            _write_json(report, args.output)
+            return 0
         if args.command == "replay":
             if args.auth_log is not None and args.year is None:
                 parser.error("--year is required with --auth-log because syslog timestamps omit the year")

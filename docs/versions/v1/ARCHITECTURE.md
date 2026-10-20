@@ -11,7 +11,7 @@ flowchart LR
     J --> E[Labeled-trial evaluator]
 ```
 
-The PCAP reader stores no payload and yields only SSH TCP SYN metadata. The authentication-log reader yields failed and accepted login outcomes. Both become timezone-aware event records and are merged chronologically for deterministic replay.
+The PCAP reader stores no payload and yields only SSH TCP SYN metadata addressed to the protected host. The authentication-log reader yields failed and accepted login outcomes. Both become timezone-aware event records and are merged chronologically for deterministic replay. A streaming preflight hashes each input and reports parsed counts, source IPs, and UTC ranges before detection.
 
 The DFA key is `(source IP, protected target IP)`. Each key retains at most the configured threshold count of failure timestamps and one recent SSH SYN timestamp. The state table is capped by `max_states`, uses LRU eviction, and expires inactive keys after a TTL. Eviction and expiration counts appear in replay metrics. A successful SSH authentication clears that source's failure sequence. A quiet period or elapsed window rearms alerts.
 
