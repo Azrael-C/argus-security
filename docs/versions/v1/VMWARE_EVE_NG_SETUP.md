@@ -21,7 +21,7 @@ The existing CE VM's `vmware.log` recorded `Hyper-V detected by CPUID`, followed
 
 Use a separate Windows boot entry with the hypervisor off, so the normal boot option can keep its current settings. This requires an **administrator PowerShell** and a restart. Before changing the boot configuration, check device-encryption status and keep its recovery key available if protection is enabled. Do not disable BIOS virtualization: VMware needs it.
 
-**2026-10-20 host update:** An administrator check found C: fully encrypted with BitLocker protection currently off. The `Windows for EVE-NG (hypervisor off)` entry was created and verified with `hypervisorlaunchtype Off`; the normal `Windows 11` entry remains `Auto`. The boot manager lists both entries and still defaults to normal Windows. A restart into the EVE-NG entry and a post-restart `HypervisorPresent` check are pending.
+**2026-10-20 host update:** An administrator check found C: fully encrypted with BitLocker protection currently off. The `Windows for EVE-NG (hypervisor off)` entry was created and verified with `hypervisorlaunchtype Off`; the normal `Windows 11` entry remains `Auto`. The boot manager lists both entries and still defaults to normal Windows. The one-time EVE-NG boot completed, and `Win32_ComputerSystem.HypervisorPresent` returned `False` after restart. The ISO transfer resumed from its saved partial file; ISO verification and the EVE-NG installation remain pending.
 
 In administrator PowerShell, inspect the current boot entry, then create a second entry and set only that entry's hypervisor launch to off:
 

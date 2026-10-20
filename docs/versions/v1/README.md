@@ -34,6 +34,7 @@ The complete implemented feature list is in [CAPABILITIES.md](CAPABILITIES.md).
 ## Release gate
 
 The [VMware EVE-NG setup record](VMWARE_EVE_NG_SETUP.md) documents the host, selected Freemium ISO, prepared VM, and prerequisite for nested virtualization.
+The [guest image plan](EVE_NG_GUEST_IMAGES.md) covers the Ubuntu Server image and the small SSH target/client/DHCP topology.
 
 Run the [EVE-NG test plan](EVE_NG_TEST_PLAN.md) and record results in [RESULTS.md](RESULTS.md). The version can be called EVE-NG validated only after those results meet the stated criteria.
 
