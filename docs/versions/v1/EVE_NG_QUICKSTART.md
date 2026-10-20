@@ -43,7 +43,7 @@ The metadata supplies the target's address, year, timezone, and SSH port. `short
 .venv\Scripts\argus.exe gui
 ```
 
-In **Settings → Evidence sources**, choose the metadata, PCAP, and log, then select **Run replay**. The metadata fills the protected host and time settings. The first case should show one high-severity SSH failure-burst alert with five failure timestamps. Compare its source, target, timestamp, and SSH SYN status with `replay.json`. SQLite retains every emitted alert; the JSON and GUI retain the latest 500 and mark truncation.
+In **Settings → Evidence sources**, choose the metadata, PCAP, and log, then select **Run replay**. The metadata fills the protected host and time settings. The first case should show one high-severity SSH failure-burst alert with five failure timestamps. Compare its source, target, timestamp, and SSH SYN status with `replay.json`. Open **AI/ML** to compare the UTC minute counts and replay CPU time with `replay.json.monitoring` and `replay.json.metrics`. A single short trial will usually show **Warming** because the anomaly baseline needs five eligible minutes. SQLite retains every emitted alert; the JSON and GUI retain the latest 500 and mark truncation.
 
 ## 4. Record ground truth and evaluate
 

@@ -12,6 +12,7 @@ from pathlib import Path
 from .detector import DetectorConfig, SSHFailureDFA
 from .ingest import auth_events, pcap_events
 from .models import Alert, EvidenceEvent, ReplayMetrics, ReplayResult
+from .monitoring import ActivityMonitor
 from .storage import AlertStore
 
 
@@ -35,6 +36,7 @@ def run_replay(
     metrics = ReplayMetrics()
     metrics.notes.append("Offline PCAP does not contain capture-drop counters; capture_loss is unknown.")
     detector = SSHFailureDFA(config, metrics)
+    monitor = ActivityMonitor()
     sources: list = []
     if pcap_path is not None:
         sources.append(pcap_events(pcap_path, ssh_port=config.ssh_port, metrics=metrics, target_ip=target_ip))
@@ -62,6 +64,7 @@ def run_replay(
                 raise ValueError("input records must be ordered by timestamp")
             previous_timestamp = event.timestamp
             alert = detector.consume(event)
+            monitor.observe(event, alert)
             if alert is not None:
                 metrics.alerts_emitted += 1
                 recent.append(alert)
@@ -84,4 +87,5 @@ def run_replay(
         alerts=tuple(recent),
         metrics=metrics,
         alerts_truncated=metrics.alerts_emitted > len(recent),
+        monitoring=monitor.finish(),
     )

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Iterator
 
 from .models import EvidenceEvent, ReplayMetrics
+from .packet_headers import FALLBACK, ethernet_ssh_syn, packet_timestamp, scapy_ssh_syn
 
 
 _PREFIX = re.compile(
@@ -88,35 +89,28 @@ def pcap_events(
     target_ip: str | None = None,
 ) -> Iterator[EvidenceEvent]:
     """Yield protected-host SSH TCP SYN metadata; do not retain payloads."""
-    from scapy.all import IP, IPv6, TCP, PcapReader
+    from scapy.utils import RawPcapReader
     from scapy.error import Scapy_Exception
 
     try:
-        reader = PcapReader(str(path))
+        reader = RawPcapReader(str(path))
     except (OSError, Scapy_Exception) as error:
         raise ValueError(f"cannot read PCAP {path}: {error}") from error
     try:
         try:
-            for packet in reader:
+            target_address = ipaddress.ip_address(target_ip) if target_ip is not None else None
+            for data, metadata in reader:
                 metrics.packets_seen += 1
-                if TCP not in packet:
+                linktype = getattr(metadata, "linktype", getattr(reader, "linktype", None))
+                match = ethernet_ssh_syn(data, ssh_port, target_address) if linktype == 1 else FALLBACK
+                if match is FALLBACK:
+                    match = scapy_ssh_syn(data, linktype, ssh_port, target_ip)
+                if match is None:
                     continue
-                tcp = packet[TCP]
-                if int(tcp.dport) != ssh_port or int(tcp.flags) & 0x12 != 0x02:
-                    continue
-                if IP in packet:
-                    source_ip, target = packet[IP].src, packet[IP].dst
-                elif IPv6 in packet:
-                    source_ip, target = packet[IPv6].src, packet[IPv6].dst
-                else:
-                    continue
-                source_ip = str(ipaddress.ip_address(source_ip))
-                target = str(ipaddress.ip_address(target))
-                if target_ip is not None and target != target_ip:
-                    continue
+                source_ip, target = match
                 metrics.ssh_syn_seen += 1
                 yield EvidenceEvent(
-                    timestamp=datetime.fromtimestamp(float(packet.time), timezone.utc),
+                    timestamp=packet_timestamp(metadata, nanosecond_pcap=getattr(reader, "nano", False)),
                     kind="tcp_syn",
                     source_ip=source_ip,
                     target=target,

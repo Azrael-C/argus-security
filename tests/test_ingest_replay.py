@@ -2,7 +2,7 @@ import json
 import sqlite3
 from datetime import datetime, timezone
 
-from scapy.all import Ether, IP, TCP, wrpcap
+from scapy.all import Dot1Q, Ether, IP, IPv6, IPv6ExtHdrHopByHop, TCP, wrpcap
 from scapy.utils import PcapNgWriter
 
 from argus_security.capture_metadata import load_capture_metadata
@@ -12,6 +12,7 @@ from argus_security.evaluation import evaluate
 from argus_security.ingest import auth_events, parse_timezone, pcap_events
 from argus_security.inspection import inspect_evidence
 from argus_security.models import ReplayMetrics
+from argus_security.monitoring import ActivityMonitor
 from argus_security.replay import run_replay
 
 
@@ -89,6 +90,9 @@ def test_replay_pcap_log_and_sqlite(tmp_path):
     assert result.metrics.capture_loss is None
     assert result.alerts[0].network_syn_seen
     assert result.alerts[0].detection_latency_seconds == 4
+    assert result.monitoring.total_windows == 1
+    assert result.monitoring.windows[0].auth_failures == 5
+    assert result.monitoring.windows[0].alerts == 1
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT count(*) FROM alerts").fetchone()[0] == 1
         saved = json.loads(connection.execute("SELECT alert_json FROM alerts").fetchone()[0])
@@ -152,6 +156,21 @@ def test_pcapng_export_can_be_replayed(tmp_path):
     events = list(pcap_events(pcapng, ssh_port=22, target_ip="10.10.20.10", metrics=metrics))
     assert metrics.ssh_syn_seen == 1
     assert events[0].timestamp == datetime(2026, 10, 19, 12, 0, tzinfo=timezone.utc)
+
+
+def test_fast_header_reader_handles_vlan_and_ipv6_extensions(tmp_path):
+    pcap = tmp_path / "mixed.pcap"
+    ethernet = {"src": "02:00:00:00:00:05", "dst": "02:00:00:00:00:10"}
+    ipv4 = Ether(**ethernet) / Dot1Q(vlan=12) / IP(src="10.10.20.5", dst="10.10.20.10") / TCP(dport=22, flags="S")
+    ipv6 = Ether(**ethernet) / IPv6(src="2001:db8::5", dst="2001:db8::10") / TCP(dport=22, flags="S")
+    extended = Ether(**ethernet) / IPv6(src="2001:db8::6", dst="2001:db8::10") / IPv6ExtHdrHopByHop() / TCP(dport=22, flags="S")
+    for index, packet in enumerate((ipv4, ipv6, extended)):
+        packet.time = datetime(2026, 10, 19, 12, 0, index, tzinfo=timezone.utc).timestamp()
+    wrpcap(str(pcap), [ipv4, ipv6, extended])
+    v4 = list(pcap_events(pcap, ssh_port=22, target_ip="10.10.20.10", metrics=ReplayMetrics()))
+    v6 = list(pcap_events(pcap, ssh_port=22, target_ip="2001:db8::10", metrics=ReplayMetrics()))
+    assert [item.source_ip for item in v4] == ["10.10.20.5"]
+    assert [item.source_ip for item in v6] == ["2001:db8::5", "2001:db8::6"]
 
 
 def test_evaluation_counts_expected_and_benign_cases(tmp_path):

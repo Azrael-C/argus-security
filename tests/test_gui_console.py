@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from argus_security.gui import MainWindow
 from argus_security.models import Alert, ReplayMetrics, ReplayResult
+from argus_security.monitoring import ActivityWindow, MonitoringSummary
 
 
 def test_console_pages_and_filters_share_the_replay_result(tmp_path):
@@ -24,7 +25,14 @@ def test_console_pages_and_filters_share_the_replay_result(tmp_path):
         Alert(now + timedelta(minutes=1), "10.10.20.15", "10.10.20.10", "TEST_RULE_V1", "medium", 7, 60,
               (now.isoformat(),), 1.0, "Other source generated a test alert", False),
     )
-    result = ReplayResult(alerts, ReplayMetrics(alerts_emitted=2, auth_failures=12, ssh_syn_seen=1), False)
+    monitoring = MonitoringSummary(
+        "online-zscore-v1", "Ready", 5, 5, 3.0, 2, 1, False,
+        (
+            ActivityWindow(now, 1, 0, 1, 0, None, "Warming", None),
+            ActivityWindow(now + timedelta(minutes=1), 11, 0, 0, 2, 6.0, "Anomalous", "Failed logins"),
+        ),
+    )
+    result = ReplayResult(alerts, ReplayMetrics(alerts_emitted=2, auth_failures=12, ssh_syn_seen=1), False, monitoring)
     window = MainWindow()
     window.show()
     window.finish_replay(result)
@@ -70,4 +78,11 @@ def test_console_pages_and_filters_share_the_replay_result(tmp_path):
     assert window.target.text() == "10.10.20.10"
     assert window.ssh_port.value() == 2222
     assert window.timezone.text() == "+08:00"
+    window._nav_to(5)
+    assert window.pages.currentIndex() == 5
+    assert window.monitor_cards["status"].value.text() == "Ready"
+    assert window.monitor_table.rowCount() == 2
+    assert len(window.monitor_chart.windows) == 2
+    window.monitor_filter.setCurrentIndex(1)
+    assert window.monitor_table.rowCount() == 1
     window.close()

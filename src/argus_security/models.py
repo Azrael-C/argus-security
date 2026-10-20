@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from .monitoring import MonitoringSummary
 
 
 EventKind = Literal["ssh_failed", "ssh_accepted", "tcp_syn"]
@@ -71,6 +74,7 @@ class ReplayResult:
     alerts: tuple[Alert, ...]
     metrics: ReplayMetrics
     alerts_truncated: bool
+    monitoring: MonitoringSummary | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -78,4 +82,5 @@ class ReplayResult:
             "alerts": [alert.to_dict() for alert in self.alerts],
             "metrics": self.metrics.to_dict(),
             "alerts_truncated": self.alerts_truncated,
+            "monitoring": self.monitoring.to_dict() if self.monitoring is not None else None,
         }

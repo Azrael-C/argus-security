@@ -15,6 +15,8 @@ flowchart TB
 
 **Purpose:** give users a usable GUI while proving a small, measurable detection core.
 
+Current implementation adds a bounded offline minute aggregator and a simple online anomaly baseline earlier than originally planned. Its scores are exploratory; the version 1.0 model comparison and validation work below remains open.
+
 - GUI: capture start/stop, live status, alert list, filters, event details, and a clear statement of which interface or PCAP is being monitored.
 - Input: PCAP import first; live capture second. Retain packet metadata rather than raw payload by default.
 - DFA modules: TCP vertical port scan, SSH authentication-failure burst, and SYN-flood detection with versioned thresholds.

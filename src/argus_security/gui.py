@@ -39,6 +39,7 @@ from .detector import DetectorConfig
 from .capture_metadata import load_capture_metadata
 from .ingest import parse_timezone
 from .models import Alert, ReplayResult
+from .monitoring import ActivityWindow
 from .replay import run_replay
 
 
@@ -270,6 +271,76 @@ class TrendChart(QWidget):
             painter.drawText(int(left), int(bottom + 7), int(right - left), 17, Qt.AlignmentFlag.AlignRight, last_label)
 
 
+class MonitoringChart(QWidget):
+    """Bounded failure/SYN activity trend with marked anomaly minutes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.windows: tuple[ActivityWindow, ...] = ()
+        self.light = True
+        self.setMinimumHeight(145)
+
+    def set_data(self, windows: tuple[ActivityWindow, ...], light: bool) -> None:
+        self.windows = windows[-60:]
+        self.light = light
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setFont(QFont("Segoe UI", 8))
+        text = QColor("#647780" if self.light else "#b3c3ca")
+        grid = QColor("#e3e9eb" if self.light else "#3c515a")
+        failures = QColor("#d58b3a" if self.light else "#f2ae63")
+        syns = QColor("#2499c6" if self.light else "#65c8e8")
+        anomaly = QColor("#d35149" if self.light else "#e67b70")
+        if not self.windows:
+            painter.setPen(text)
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Run a replay to see per-minute activity")
+            return
+        left, right = 40.0, max(90.0, float(self.width() - 15))
+        top, bottom = 23.0, max(50.0, float(self.height() - 29))
+        maximum = max(1, *(max(window.auth_failures, window.ssh_syn) for window in self.windows))
+        painter.setPen(QPen(grid, 1))
+        for step in range(3):
+            y = bottom - (bottom - top) * step / 2
+            painter.drawLine(QPointF(left, y), QPointF(right, y))
+            painter.setPen(text)
+            painter.drawText(1, int(y + 3), 33, 12, Qt.AlignmentFlag.AlignRight, f"{maximum * step / 2:g}")
+            painter.setPen(QPen(grid, 1))
+        for color, value, label, legend_x in (
+            (failures, "auth_failures", "Failures", left),
+            (syns, "ssh_syn", "SSH SYN", left + 90),
+        ):
+            painter.setPen(QPen(color, 2))
+            painter.drawLine(QPointF(legend_x, 9), QPointF(legend_x + 17, 9))
+            painter.setPen(text)
+            painter.drawText(int(legend_x + 22), 2, 66, 15, Qt.AlignmentFlag.AlignLeft, label)
+            points = [
+                QPointF(left + (right - left) * (index + 0.5) / len(self.windows),
+                        bottom - (bottom - top) * getattr(window, value) / maximum)
+                for index, window in enumerate(self.windows)
+            ]
+            painter.setPen(QPen(color, 2))
+            if len(points) > 1:
+                painter.drawPolyline(QPolygonF(points))
+            painter.setBrush(color)
+            for point in points:
+                painter.drawEllipse(point, 2.5, 2.5)
+        painter.setPen(QPen(anomaly, 1))
+        painter.setBrush(anomaly)
+        for index, window in enumerate(self.windows):
+            if window.assessment == "Anomalous":
+                x = left + (right - left) * (index + 0.5) / len(self.windows)
+                painter.drawEllipse(QPointF(x, top - 6), 4, 4)
+        painter.setPen(text)
+        first = self.windows[0].start_utc.strftime("%m-%d %H:%M UTC")
+        last = self.windows[-1].start_utc.strftime("%m-%d %H:%M UTC")
+        painter.drawText(int(left), int(bottom + 7), int(right - left), 17, Qt.AlignmentFlag.AlignLeft, first)
+        if len(self.windows) > 1:
+            painter.drawText(int(left), int(bottom + 7), int(right - left), 17, Qt.AlignmentFlag.AlignRight, last)
+
+
 class BreakdownChart(QWidget):
     def __init__(self, group_by: str = "rule") -> None:
         super().__init__()
@@ -365,7 +436,7 @@ class AlertEvidenceCard(QFrame):
 
 
 class MainWindow(QMainWindow):
-    PAGE_NAMES = ("Dashboard", "Reports", "Correlation", "Alerts", "Settings")
+    PAGE_NAMES = ("Dashboard", "Reports", "Correlation", "Alerts", "Settings", "AI/ML")
 
     def __init__(self) -> None:
         super().__init__()
@@ -394,6 +465,7 @@ class MainWindow(QMainWindow):
             self._correlation_page(),
             self._alerts_page(),
             self._settings_page(),
+            self._monitoring_page(),
         ):
             self.pages.addWidget(page)
         shell.addWidget(self.pages, 1)
@@ -763,6 +835,49 @@ class MainWindow(QMainWindow):
         self._settings_to(0)
         return page
 
+    def _monitoring_page(self) -> QWidget:
+        page, box = self._page()
+        box.addWidget(self._label("AI/ML activity monitor", "pageTitle"))
+        note = self._label(
+            "Offline replay · one-minute UTC aggregation · local unsupervised anomaly assist. "
+            "Scores need five eligible baseline minutes and do not block traffic.", "muted",
+        )
+        note.setWordWrap(True)
+        box.addWidget(note)
+        metrics = QHBoxLayout()
+        metrics.setSpacing(9)
+        self.monitor_cards = {
+            "status": MetricCard("Model", "Warming or ready"),
+            "baseline": MetricCard("Baseline minutes", "Eligible observed minutes"),
+            "anomalies": MetricCard("Anomalies", "Scored activity windows"),
+            "cpu": MetricCard("Replay CPU", "Processing time"),
+        }
+        for card in self.monitor_cards.values():
+            metrics.addWidget(card, 1)
+        box.addLayout(metrics)
+        chart_panel, chart_box = self._surface("Activity trend  ·  latest 60 active minutes")
+        self.monitor_chart = MonitoringChart()
+        chart_box.addWidget(self.monitor_chart, 1)
+        box.addWidget(chart_panel, 2)
+        table_panel, table_box = self._surface("Aggregated activity")
+        filter_row = QHBoxLayout()
+        self.monitor_note = self._label("No replay yet", "muted")
+        filter_row.addWidget(self.monitor_note, 1)
+        self.monitor_filter = QComboBox()
+        self.monitor_filter.addItems(("All minutes", "Anomalies only"))
+        self.monitor_filter.setAccessibleName("Activity filter")
+        self.monitor_filter.currentIndexChanged.connect(self._refresh_monitor)
+        filter_row.addWidget(self.monitor_filter)
+        table_box.addLayout(filter_row)
+        self.monitor_table = self._table(
+            ("MINUTE (UTC)", "FAILURES", "ACCEPTED", "SSH SYN", "ALERTS", "SCORE", "ASSESSMENT", "TOP SIGNAL"),
+            (160, 85, 85, 85, 75, 75, 125, 120),
+        )
+        self.monitor_table.sortByColumn(0, Qt.SortOrder.DescendingOrder)
+        table_box.addWidget(self.monitor_table, 1)
+        box.addWidget(table_panel, 3)
+        return page
+
     def _evidence_settings(self) -> QWidget:
         page, box = self._page()
         box.addWidget(self._label("Evidence sources", "pageTitle"))
@@ -870,7 +985,7 @@ class MainWindow(QMainWindow):
         self.pages.setCurrentIndex(index)
         for number, button in enumerate(self.nav_buttons):
             button.setChecked(number == index)
-        section = ("Events overview", "Event reports", "SSH brute force", "Active replay", "Replay setup")[index]
+        section = ("Events overview", "Event reports", "SSH brute force", "Active replay", "Replay setup", "Activity monitor")[index]
         self.breadcrumb.setText(f"{self.PAGE_NAMES[index]}  /  {section}")
 
     def _report_to(self, index: int) -> None:
@@ -893,6 +1008,7 @@ class MainWindow(QMainWindow):
         self.root.setStyleSheet(_DARK_STYLE if dark else _LIGHT_STYLE)
         self.theme_button.setText("Light mode" if dark else "Dark mode")
         self._refresh_charts()
+        self._refresh_monitor()
         self._color_table_severity(self.table, 1)
         self._color_table_severity(self.report_table, 4)
 
@@ -1138,6 +1254,53 @@ class MainWindow(QMainWindow):
         self._refresh_reports()
         self._refresh_correlation()
 
+    def _refresh_monitor(self) -> None:
+        summary = self.result.monitoring if self.result is not None else None
+        metrics = self.result.metrics if self.result is not None else None
+        values = {
+            "status": summary.model_status if summary else "—",
+            "baseline": f"{summary.baseline_windows}/{summary.min_baseline_windows}" if summary else "—",
+            "anomalies": str(summary.anomalous_windows) if summary else "—",
+            "cpu": f"{metrics.cpu_seconds:.2f}s" if metrics else "—",
+        }
+        for key, value in values.items():
+            self.monitor_cards[key].value.setText(value)
+        windows = summary.windows if summary else ()
+        self.monitor_chart.set_data(windows, not self.theme_button.isChecked())
+        if summary is None:
+            self.monitor_note.setText("No replay yet")
+        else:
+            retained = len(windows)
+            suffix = " · older windows discarded from view" if summary.windows_truncated else ""
+            self.monitor_note.setText(
+                f"{summary.total_windows} active minutes · {retained} retained · "
+                f"score ≥ {summary.anomaly_threshold:g} marks anomaly{suffix}"
+            )
+        self.monitor_table.setSortingEnabled(False)
+        self.monitor_table.setRowCount(0)
+        for window in windows:
+            if self.monitor_filter.currentIndex() == 1 and window.assessment != "Anomalous":
+                continue
+            row = self.monitor_table.rowCount()
+            self.monitor_table.insertRow(row)
+            values = (
+                window.start_utc.strftime("%Y-%m-%d %H:%M"),
+                str(window.auth_failures), str(window.auth_successes), str(window.ssh_syn),
+                str(window.alerts), f"{window.anomaly_score:.2f}" if window.anomaly_score is not None else "—",
+                window.assessment, window.top_contributor or "—",
+            )
+            keys = (
+                window.start_utc.timestamp(), window.auth_failures, window.auth_successes,
+                window.ssh_syn, window.alerts, window.anomaly_score or 0.0,
+                window.assessment, window.top_contributor or "",
+            )
+            for column, (value, key) in enumerate(zip(values, keys)):
+                item = SortableItem(value, key)
+                if column == 6 and window.assessment == "Anomalous":
+                    item.setForeground(self._severity_color("high"))
+                self.monitor_table.setItem(row, column, item)
+        self.monitor_table.setSortingEnabled(True)
+
     def _refresh_all(self) -> None:
         self._refresh_dashboard()
         counts = Counter(alert.severity.lower() for alert in self.alerts)
@@ -1152,6 +1315,7 @@ class MainWindow(QMainWindow):
         self._build_alert_cards()
         self._apply_filters()
         self._refresh_charts()
+        self._refresh_monitor()
 
     def start_replay(self) -> None:
         if self.worker is not None and self.worker.isRunning():

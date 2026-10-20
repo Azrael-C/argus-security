@@ -28,7 +28,7 @@ argus evaluate --result replay.json --manifest trial-manifest.json --output eval
 argus gui
 ```
 
-The desktop console has Dashboard, Reports, Correlation, Alerts, and Settings pages. It shows replay totals, UTC trends, source activity, attack types, and detection history. Alerts provides scoped search, an attack dropdown, a sortable table, and a scrollable evidence card for every retained alert. Settings holds evidence inputs and detector controls. The GUI export retains the latest 500 alerts and marks the result if that limit was exceeded.
+The desktop console has Dashboard, Reports, Correlation, Alerts, Settings, and AI/ML pages. It shows replay totals, UTC trends, source activity, attack types, detection history, and per-minute activity aggregates. Alerts provides scoped search, an attack dropdown, a sortable table, and a scrollable evidence card for every retained alert. The AI/ML page shows a local anomaly score after five eligible baseline minutes; scores are investigative hints, not validated attack classifications. Settings holds evidence inputs and detector controls. The GUI export retains the latest 500 alerts and marks the result if that limit was exceeded.
 
 The target collector can detect a DHCP address and writes `capture-metadata.txt`. Supplying that file avoids retyping the protected IP, SSH port, year, and timezone on each replay. Manual `--target`, `--year`, `--timezone`, and `--ssh-port` arguments remain available when no metadata file exists. The target IP must match the protected SSH server as seen in the PCAP. Packet timestamps are converted to UTC; ISO log timestamps with an offset use their own offset.
 
@@ -48,6 +48,8 @@ For dynamic addressing, follow the [DHCP and DNS setup](docs/versions/v1/DHCP_SE
 - [DHCP and DNS lab setup](docs/versions/v1/DHCP_SETUP.md)
 - [Test results](docs/versions/v1/RESULTS.md)
 - [Investigation UI](docs/versions/v1/UI.md)
+- [AI/ML monitor behavior](docs/versions/v1/ML_MONITOR.md)
+- [CPU performance check](docs/versions/v1/PERFORMANCE.md)
 - [Interface design rules](DESIGN.md)
 - [Version documentation policy](docs/VERSIONING.md)
 - [Three-agent workflow](docs/AGENT_WORKFLOW.md)
