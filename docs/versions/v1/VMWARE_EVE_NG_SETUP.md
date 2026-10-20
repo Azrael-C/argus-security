@@ -19,7 +19,9 @@ These RAM and disk allocations fit the current host's limited free resources but
 
 The existing CE VM's `vmware.log` recorded `Hyper-V detected by CPUID`, followed by `Virtualized Intel VT-x/EPT is not supported on this platform` and `Module 'CPUID' power on failed`. A read-only Windows query also reported VBS running. EVE-NG needs nested virtualization to run its lab nodes. [Broadcom's troubleshooting article](https://knowledge.broadcom.com/external/article/389469/virtualized-intel-vtxept-is-not-supporte.html) identifies Windows Hyper-V/VBS as the cause of this VMware error.
 
-Use a separate Windows boot entry with the hypervisor off, so the normal boot option can keep its current settings. This requires an **administrator PowerShell** and a restart. Before changing the boot configuration, ensure that a BitLocker/device-encryption recovery key is available if the system drive is encrypted. The current non-administrator session could not read its encryption status. Do not disable BIOS virtualization: VMware needs it.
+Use a separate Windows boot entry with the hypervisor off, so the normal boot option can keep its current settings. This requires an **administrator PowerShell** and a restart. Before changing the boot configuration, check device-encryption status and keep its recovery key available if protection is enabled. Do not disable BIOS virtualization: VMware needs it.
+
+**2026-10-20 host update:** An administrator check found C: fully encrypted with BitLocker protection currently off. The `Windows for EVE-NG (hypervisor off)` entry was created and verified with `hypervisorlaunchtype Off`; the normal `Windows 11` entry remains `Auto`. The boot manager lists both entries and still defaults to normal Windows. A restart into the EVE-NG entry and a post-restart `HypervisorPresent` check are pending.
 
 In administrator PowerShell, inspect the current boot entry, then create a second entry and set only that entry's hypervisor launch to off:
 
