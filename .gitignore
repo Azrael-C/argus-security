@@ -209,6 +209,9 @@ tempCodeRunnerFile.py
 # PyPI configuration file
 .pypirc
 
+# Local EVE-NG captures, logs, and trial results
+lab/
+
 # Marimo
 marimo/_static/
 marimo/_lsp/

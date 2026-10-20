@@ -1,5 +1,7 @@
 # EVE-NG Validation and Automatic Network Onboarding
 
+The executable offline v1 lab gate and its commands are in the [v1 test plan](versions/v1/EVE_NG_TEST_PLAN.md) and [first-trial quickstart](versions/v1/EVE_NG_QUICKSTART.md). The live onboarding and broader detection scenarios below describe later roadmap work.
+
 This plan is the Version 0.1 validation gate. Its goal is to demonstrate that ARGUS detects the intended traffic, stays within its memory budget, and lets a user begin monitoring without hand-editing network configuration files.
 
 ```mermaid
