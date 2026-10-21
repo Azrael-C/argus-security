@@ -125,7 +125,8 @@ def main() -> int:
     live.add_argument("--rule", type=Path, default=_default_rule())
     live.add_argument("--database", type=Path, default=Path("argus-v1.sqlite"))
     live.add_argument("--captures", type=Path, default=Path("captures"))
-    live.add_argument("--enable-response", action="store_true")
+    live.add_argument("--enable-response", action="store_true",
+                      help="enable nftables INPUT blocking on this protected host")
     live.add_argument("--allow-private-mitigation", action="store_true")
     live.add_argument("--public-key", type=Path)
     live.add_argument("--manifest", type=Path)

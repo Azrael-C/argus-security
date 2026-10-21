@@ -2,9 +2,11 @@
 
 ## Topology
 
-Use an isolated EVE-NG network with Kali or Arch attacker, a Linux OpenSSH
-target, and an ARGUS Linux sensor attached to the target segment. Keep a
-separate management connection. Record guest OS, kernel, Python, compiler,
+Use an isolated EVE-NG network with Kali or Arch attacker and a Linux OpenSSH
+target running ARGUS on the same host for the active NIPS test. The current
+nftables driver inserts source addresses into an `INPUT` drop chain; a passive
+sensor on a mirrored segment can detect but cannot block traffic to a separate
+target. Keep a separate management connection. Record guest OS, kernel, Python, compiler,
 CUDA toolkit, EVE-NG, VMware, and nftables versions. First run observe-only.
 The EVE guest uses CPU inference unless GPU mapping is confirmed. Run any GPU
 comparison on a separate native host and label it as such.

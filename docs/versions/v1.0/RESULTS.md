@@ -7,10 +7,10 @@
 - Windows host, Python 3.14.6, NVIDIA RTX 3050 laptop GPU, driver 616.92.
 - Virtual environment installed with `python -m pip install -e ".[v1,test]"`.
 - `python -m pytest -q --basetemp .pytest_tmp tests`:
-  **26 passed, 1 skipped**. Includes legacy replay, EFSM threshold/window,
+  **27 passed, 1 skipped**. Includes legacy replay, EFSM threshold/window,
   40-byte feature serialization, WAL journal, PCAP window, packet panes,
   signed update/manifest rejection, CPU inference, writer drain, active-response
-  manifest enforcement, and local API integration.
+  manifest enforcement, bounded response cooldown, and local API integration.
 - `python -m argus_security.v1_cli validate-rule rules/ssh_bruteforce_v1.json`:
   accepted `SSH_BRUTE_FORCE_V1`, three states.
 - `python -m pip wheel . --no-deps`: built

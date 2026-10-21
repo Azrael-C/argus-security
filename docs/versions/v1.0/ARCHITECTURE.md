@@ -64,7 +64,9 @@ trusted Ed25519 public key and signed manifest. In live mode, an initial
 manifest failure stops startup; subsequent failure stops ingestion. Active
 nftables mode adds source IPs to timeout-enabled `inet argus blocked4/blocked6`
 sets. Those sets and drop chains must be created by the operator in the
-isolated lab. The firewall driver does not create or alter base policy.
+isolated lab. The provided chain hooks `INPUT`, so active prevention requires
+ARGUS to run on the protected host. A passive mirror deployment is IDS-only.
+The firewall driver does not create or alter base policy.
 Private lab addresses require `--allow-private-mitigation`. The iptables driver
 produces a dry-run command only; active use is rejected.
 

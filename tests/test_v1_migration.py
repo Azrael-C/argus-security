@@ -1,6 +1,7 @@
 import base64
 import json
 from datetime import datetime, timedelta, timezone
+from dataclasses import replace
 import sqlite3
 from argparse import Namespace
 
@@ -18,6 +19,7 @@ from argus_security.models import EvidenceEvent
 from argus_security.packet_inspection import PacketStore, compile_display_filter
 from argus_security.pcap_window import PacketWindowRecorder
 from argus_security.readers import PacketFrame
+from argus_security.response import FirewallDriver, ResponseHooks
 from argus_security.security import canonical_json, file_sha256, verify_manifest, verify_signature
 from argus_security.sensor import LiveSensor
 from argus_security.v1_cli import replay
@@ -205,6 +207,21 @@ def test_live_writer_drains_and_active_response_requires_integrity(tmp_path):
         assert "signed integrity manifest" in str(error)
     else:
         raise AssertionError("active response accepted without an integrity manifest")
+
+
+def test_response_cooldown_is_bounded():
+    engine = EFSMEngine(load_rule(RULE))
+    start = datetime.now(timezone.utc)
+    terminal = [engine.consume(_event(start + timedelta(seconds=i))) for i in range(5)][-1]
+    assert terminal.terminal
+    hooks = ResponseHooks([FirewallDriver()], max_cooldown_keys=2)
+    assert hooks.trigger(terminal, 100)[0]["status"] == "dry_run"
+    assert hooks.trigger(terminal, 100)[0]["status"] == "cooldown"
+    hooks.trigger(replace(terminal, source_ip="10.0.0.3"), 100)
+    hooks.trigger(replace(terminal, source_ip="10.0.0.4"), 100)
+    assert len(hooks.last_run) == 2
+    assert hooks.trigger(terminal, 100)[0]["status"] == "dry_run"
+    engine.close()
 
 
 def test_api_rejects_unsigned_and_accepts_signed_rule(tmp_path):
