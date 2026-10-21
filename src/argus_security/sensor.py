@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 import threading
-from collections import deque
+from collections import OrderedDict, deque
 from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 
@@ -64,7 +64,8 @@ class LiveSensor:
         self.metrics = {"frames_captured": 0, "frames_dropped": 0, "events_processed": 0,
                         "journal_rejected": 0, "terminal_transitions": 0, "response_actions": 0,
                         "packet_store_dropped": 0}
-        self.recent: dict[str, deque[datetime]] = {}
+        self.recent: OrderedDict[tuple[str, str], deque[datetime]] = OrderedDict()
+        self.recent_limit = 100_000
 
     def start(self) -> None:
         if self.auth_log is not None and not self.auth_log.is_file():
@@ -194,17 +195,24 @@ class LiveSensor:
         self.metrics["events_processed"] += 1
         if self.inference is not None:
             self.inference.submit(record.feature_vector, payload)
-        if record.terminal:
-            self.metrics["terminal_transitions"] += 1
-            self.recorder.trigger(f"live-{self.metrics['events_processed']}", record.timestamp)
-            key = record.source_ip
-            history = self.recent.setdefault(key, deque())
+        key = (record.source_ip, record.target_ip)
+        if record.event == "ssh_failed":
+            if key not in self.recent and len(self.recent) >= self.recent_limit:
+                self.recent.popitem(last=False)
+            history = self.recent.setdefault(key, deque(maxlen=256))
+            self.recent.move_to_end(key)
             history.append(record.timestamp)
             while history and history[0] < record.timestamp - timedelta(seconds=120):
                 history.popleft()
-            duration = max(1.0, (history[-1] - history[0]).total_seconds())
-            velocity = min(1.0, len(history) / duration * 2)
-            risk = 100 * (0.4 * 0.75 + 0.25 * velocity + 0.2 * 0.5)
+        if record.terminal:
+            self.metrics["terminal_transitions"] += 1
+            self.recorder.trigger(f"live-{self.metrics['events_processed']}", record.timestamp)
+            history = self.recent.get(key)
+            duration = max(1.0, (history[-1] - history[0]).total_seconds()) if history else 1.0
+            velocity = min(1.0, max(0, len(history) - 1) / duration) if history else 0.0
+            severity_base = {"critical": 80.0, "high": 65.0, "medium": 45.0,
+                             "low": 25.0, "info": 10.0}.get(record.severity, 10.0)
+            risk = min(100.0, severity_base + 20.0 * velocity)
             self.metrics["response_actions"] += len(self.hooks.trigger(record, risk))
 
     def close(self) -> None:

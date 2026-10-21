@@ -255,7 +255,7 @@ def create_app(config: AppConfig) -> FastAPI:
             key = (record.source_ip, record.target_ip)
             if key not in activity and len(activity) >= 100_000:
                 activity.popitem(last=False)
-            times = activity.setdefault(key, deque())
+            times = activity.setdefault(key, deque(maxlen=256))
             activity.move_to_end(key)
             times.append(record.timestamp)
             while times and times[0] < record.timestamp - timedelta(seconds=120):

@@ -224,6 +224,23 @@ def test_response_cooldown_is_bounded():
     engine.close()
 
 
+def test_live_terminal_response_tracks_failures_and_bounds_sources(tmp_path):
+    sensor = LiveSensor(interface="unused", target_ip="10.0.0.10", rule=load_rule(RULE),
+                        database=tmp_path / "live.sqlite", capture_dir=tmp_path / "captures")
+    sensor.recent_limit = 2
+    start = datetime.now(timezone.utc)
+    for index in range(5):
+        record = sensor.engine.consume(_event(start + timedelta(seconds=12 * index)))
+        sensor._post_transition(record)
+    assert record.terminal
+    assert sensor.metrics["response_actions"] == 1
+    assert len(sensor.recent[("10.0.0.2", "10.0.0.10")]) == 5
+    sensor._post_transition(replace(record, source_ip="10.0.0.3"))
+    sensor._post_transition(replace(record, source_ip="10.0.0.4"))
+    assert len(sensor.recent) == 2
+    sensor.close()
+
+
 def test_api_rejects_unsigned_and_accepts_signed_rule(tmp_path):
     private = Ed25519PrivateKey.generate()
     public_bytes = private.public_key().public_bytes(

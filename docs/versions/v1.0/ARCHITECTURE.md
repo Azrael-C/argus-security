@@ -42,6 +42,7 @@ traffic.
 | Resource | Bound / behavior |
 | --- | --- |
 | Python EFSM flows | 100,000 LRU entries, 300-second idle TTL |
+| Failure velocity and response cooldown | 100,000 source/target histories with 256 timestamps each; 100,000 response keys |
 | Native flow shard | 65,536 fixed slots, 32 probes maximum |
 | Live input handoff | 8,192 records; overflow increments drop counter |
 | Transition journal | 10,000 queued records; rejects when full |
