@@ -1,6 +1,6 @@
 # Documentation for every version
 
-Each ARGUS version has a directory named `docs/versions/vN/` and a changelog entry. Do not mark a version validated until its EVE-NG results are recorded.
+Each ARGUS version has a directory named `docs/versions/vN/` (or `vN.M/` for a numbered release) and a changelog entry. Do not mark a version validated until its EVE-NG results are recorded. The existing `v1/` folder records the earlier offline prototype; `v1.0/` records the new target release without rewriting that history.
 
 Required files for each version:
 

@@ -1,6 +1,6 @@
 # ARGUS Security
 
-ARGUS is an explainable SSH intrusion detection prototype designed for first validation in EVE-NG. Version 1 replays a saved PCAP and an OpenSSH authentication log, then raises a deterministic alert when a source reaches a configured failure threshold within a time window.
+ARGUS is an explainable SSH intrusion investigation project. The existing offline replay remains available. A **1.0.0.dev0 development branch** adds an EFSM live-sensor path and investigation API; it has not passed EVE-NG validation. See the [1.0 development status](docs/versions/v1.0/README.md) and [observed results](docs/versions/v1.0/RESULTS.md).
 
 The current release is an **offline NIDS prototype**. It reads packet metadata and SSH authentication outcomes, keeps bounded per-source state, shows alert evidence in a desktop GUI, and can save alerts to SQLite. It does not block traffic.
 
