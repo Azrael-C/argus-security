@@ -1,0 +1,18 @@
+# EVE-NG disposable lab only. Load explicitly with: sudo nft -f scripts/nft-argus-lab.nft
+table inet argus {
+    set blocked4 {
+        type ipv4_addr
+        flags timeout
+        timeout 300s
+    }
+    set blocked6 {
+        type ipv6_addr
+        flags timeout
+        timeout 300s
+    }
+    chain input {
+        type filter hook input priority 0; policy accept;
+        ip saddr @blocked4 drop
+        ip6 saddr @blocked6 drop
+    }
+}

@@ -1,0 +1,37 @@
+{
+  "id": "SSH_BRUTE_FORCE_V1",
+  "version": 1,
+  "description": "Five failed SSH logins within 60 seconds; acceptance resets the counter.",
+  "initial_state": "observing",
+  "states": [
+    {"id": "observing", "severity": "info"},
+    {"id": "counting", "severity": "medium"},
+    {"id": "alert", "severity": "high", "terminal": true}
+  ],
+  "variables": {"failures": 0},
+  "transitions": [
+    {"from": "observing", "event": "ssh_failed", "to": "counting", "actions": [{"op": "increment", "variable": "failures", "value": 1}]},
+    {"from": "counting", "event": "ssh_failed", "to": "counting", "guards": [{"field": "event.state_dwell_ms", "op": "gt", "value": 60000}], "actions": [{"op": "reset", "variable": "failures"}, {"op": "increment", "variable": "failures", "value": 1}]},
+    {"from": "counting", "event": "ssh_failed", "to": "alert", "guards": [{"field": "state.failures", "op": "gte", "value": 4}], "actions": [{"op": "increment", "variable": "failures", "value": 1}]},
+    {"from": "counting", "event": "ssh_failed", "to": "counting", "guards": [{"field": "state.failures", "op": "lt", "value": 4}], "actions": [{"op": "increment", "variable": "failures", "value": 1}]},
+    {"from": "alert", "event": "ssh_failed", "to": "alert", "actions": [{"op": "increment", "variable": "failures", "value": 1}]},
+    {"from": "observing", "event": "ssh_accepted", "to": "observing", "actions": [{"op": "reset", "variable": "failures"}]},
+    {"from": "counting", "event": "ssh_accepted", "to": "observing", "actions": [{"op": "reset", "variable": "failures"}]},
+    {"from": "alert", "event": "ssh_accepted", "to": "observing", "actions": [{"op": "reset", "variable": "failures"}]},
+    {"from": "observing", "event": "tcp_syn", "to": "observing"},
+    {"from": "counting", "event": "tcp_syn", "to": "counting"},
+    {"from": "alert", "event": "tcp_syn", "to": "alert"},
+    {"from": "observing", "event": "tcp_data", "to": "observing"},
+    {"from": "counting", "event": "tcp_data", "to": "counting"},
+    {"from": "alert", "event": "tcp_data", "to": "alert"},
+    {"from": "observing", "event": "tcp_ack", "to": "observing"},
+    {"from": "counting", "event": "tcp_ack", "to": "counting"},
+    {"from": "alert", "event": "tcp_ack", "to": "alert"},
+    {"from": "observing", "event": "tcp_fin", "to": "observing"},
+    {"from": "counting", "event": "tcp_fin", "to": "counting"},
+    {"from": "alert", "event": "tcp_fin", "to": "alert"},
+    {"from": "observing", "event": "tcp_rst", "to": "observing"},
+    {"from": "counting", "event": "tcp_rst", "to": "counting"},
+    {"from": "alert", "event": "tcp_rst", "to": "alert"}
+  ]
+}

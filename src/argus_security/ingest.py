@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Iterator
 
 from .models import EvidenceEvent, ReplayMetrics
-from .packet_headers import FALLBACK, ethernet_ssh_syn, packet_timestamp, scapy_ssh_syn
+from .packet_headers import FALLBACK, ethernet_ssh_syn, scapy_ssh_syn
+from .readers import OfflinePcapReader
 
 
 _PREFIX = re.compile(
@@ -41,6 +42,23 @@ def _parse_timestamp(raw: str, year: int, local_tz: tzinfo) -> datetime:
     return datetime.strptime(f"{year} {raw}", "%Y %b %d %H:%M:%S").replace(tzinfo=local_tz)
 
 
+def parse_auth_line(line: str, *, target: str, year: int, local_tz: tzinfo) -> EvidenceEvent | None:
+    match = _PREFIX.match(line.strip())
+    if match is None:
+        return None
+    auth = _AUTH.match(match.group("message"))
+    if auth is None:
+        return None
+    try:
+        source_ip = str(ipaddress.ip_address(auth.group("source_ip")))
+        timestamp = _parse_timestamp(match.group("timestamp"), year, local_tz)
+    except ValueError:
+        return None
+    kind = "ssh_failed" if auth.group("outcome") == "Failed" else "ssh_accepted"
+    return EvidenceEvent(timestamp=timestamp, kind=kind, source_ip=source_ip,
+                         target=target, username=auth.group("username"), source="openssh_auth_log")
+
+
 def auth_events(
     path: str | Path,
     *,
@@ -52,33 +70,15 @@ def auth_events(
     """Read relevant OpenSSH auth.log lines in chronological file order."""
     with Path(path).open("r", encoding="utf-8", errors="replace") as source:
         for line in source:
-            match = _PREFIX.match(line.strip())
-            if match is None:
+            event = parse_auth_line(line, target=target, year=year, local_tz=local_tz)
+            if event is None:
                 metrics.auth_lines_skipped += 1
                 continue
-            auth = _AUTH.match(match.group("message"))
-            if auth is None:
-                metrics.auth_lines_skipped += 1
-                continue
-            try:
-                source_ip = str(ipaddress.ip_address(auth.group("source_ip")))
-                timestamp = _parse_timestamp(match.group("timestamp"), year, local_tz)
-            except ValueError:
-                metrics.auth_lines_skipped += 1
-                continue
-            kind = "ssh_failed" if auth.group("outcome") == "Failed" else "ssh_accepted"
-            if kind == "ssh_failed":
+            if event.kind == "ssh_failed":
                 metrics.auth_failures += 1
             else:
                 metrics.auth_successes += 1
-            yield EvidenceEvent(
-                timestamp=timestamp,
-                kind=kind,
-                source_ip=source_ip,
-                target=target,
-                username=auth.group("username"),
-                source="openssh_auth_log",
-            )
+            yield event
 
 
 def pcap_events(
@@ -89,28 +89,27 @@ def pcap_events(
     target_ip: str | None = None,
 ) -> Iterator[EvidenceEvent]:
     """Yield protected-host SSH TCP SYN metadata; do not retain payloads."""
-    from scapy.utils import RawPcapReader
     from scapy.error import Scapy_Exception
 
     try:
-        reader = RawPcapReader(str(path))
+        reader = OfflinePcapReader(path)
     except (OSError, Scapy_Exception) as error:
         raise ValueError(f"cannot read PCAP {path}: {error}") from error
     try:
         try:
             target_address = ipaddress.ip_address(target_ip) if target_ip is not None else None
-            for data, metadata in reader:
+            for frame in reader:
                 metrics.packets_seen += 1
-                linktype = getattr(metadata, "linktype", getattr(reader, "linktype", None))
-                match = ethernet_ssh_syn(data, ssh_port, target_address) if linktype == 1 else FALLBACK
+                linktype = frame.linktype
+                match = ethernet_ssh_syn(frame.data, ssh_port, target_address) if linktype == 1 else FALLBACK
                 if match is FALLBACK:
-                    match = scapy_ssh_syn(data, linktype, ssh_port, target_ip)
+                    match = scapy_ssh_syn(frame.data, linktype, ssh_port, target_ip)
                 if match is None:
                     continue
                 source_ip, target = match
                 metrics.ssh_syn_seen += 1
                 yield EvidenceEvent(
-                    timestamp=packet_timestamp(metadata, nanosecond_pcap=getattr(reader, "nano", False)),
+                    timestamp=frame.timestamp,
                     kind="tcp_syn",
                     source_ip=source_ip,
                     target=target,

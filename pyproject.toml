@@ -4,20 +4,28 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "argus-security"
-version = "0.1.0"
-description = "Explainable, bounded SSH intrusion detection for EVE-NG replay"
+version = "1.0.0.dev0"
+description = "Explainable DFA-EFSM network intrusion investigation for EVE-NG replay"
 requires-python = ">=3.11"
 dependencies = ["scapy>=2.6,<3"]
 
 [project.optional-dependencies]
 gui = ["PySide6-Essentials>=6.8,<7"]
-test = ["pytest>=8,<10", "psutil>=6,<8"]
+v1 = ["fastapi>=0.115,<1", "uvicorn>=0.34,<1", "pydantic>=2.10,<3", "jsonschema>=4.23,<5", "scikit-learn>=1.7,<2", "cryptography>=45,<52", "PyYAML>=6,<7", "zstandard>=0.23,<1"]
+geo = ["geoip2>=5,<6"]
+test = ["pytest>=8,<10", "psutil>=6,<8", "httpx>=0.28,<1"]
 
 [project.scripts]
 argus = "argus_security.cli:main"
+argus-v1 = "argus_security.v1_cli:main"
+argus-train-model = "argus_security.train_model:main"
+argus-sign = "argus_security.security_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+argus_security = ["efsm-rule.schema.json", "ssh_bruteforce_v1.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

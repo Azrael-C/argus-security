@@ -211,6 +211,13 @@ tempCodeRunnerFile.py
 
 # Local EVE-NG captures, logs, and trial results
 lab/
+.tooltmp/
+.pytest_tmp/
+captures/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.audit.zst
 
 # Marimo
 marimo/_static/
