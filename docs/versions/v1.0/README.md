@@ -5,6 +5,8 @@
 behavior under `argus_security.legacy.replay_v0_5` for the requested logical v0.5
 boundary; it does not claim a historical v0.5 release existed.
 
+Windows/Linux preview package instructions and limits are in [PACKAGING.md](PACKAGING.md).
+
 ## Delivered in this branch
 
 - Legacy offline replay stays available through `argus replay`; existing callers of

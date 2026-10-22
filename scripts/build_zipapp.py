@@ -26,9 +26,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="argus-zipapp-", dir=output.parent) as temporary:
         stage = Path(temporary)
         package = stage / "argus_security"
-        package.mkdir()
-        for path in source.glob("*.py"):
-            shutil.copy2(path, package / path.name)
+        shutil.copytree(source, package, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         (stage / "__main__.py").write_text(
             "from argus_security.cli import main\nraise SystemExit(main())\n",
             encoding="utf-8",

@@ -2,6 +2,8 @@
 
 ## 1.0.0.dev0 — 2026-10-21
 
+- Added Windows and Linux portable preview archives, a Python wheel and source
+  distribution, packaged resource checks, and automated prerelease publishing.
 - Preserved the 0.1.0 offline replay behavior in a legacy execution module.
 - Added a validated EFSM runtime, fixed feature telemetry, optional native and
   CUDA source, Linux live capture, packet inspection API, signed updates,
