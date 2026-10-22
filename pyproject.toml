@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "argus-security"
-version = "1.0.0.dev0"
+version = "1.0.0.dev1"
 description = "Explainable DFA-EFSM network intrusion investigation for EVE-NG replay"
 requires-python = ">=3.11"
 dependencies = ["scapy>=2.6,<3"]
@@ -20,12 +20,13 @@ argus = "argus_security.cli:main"
 argus-v1 = "argus_security.v1_cli:main"
 argus-train-model = "argus_security.train_model:main"
 argus-sign = "argus_security.security_cli:main"
+argus-benchmark = "argus_security.benchmark:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-argus_security = ["efsm-rule.schema.json", "ssh_bruteforce_v1.json"]
+argus_security = ["efsm-rule.schema.json", "ssh_bruteforce_v1.json", "port_scan_t1046.json", "password_spray_t1110_003.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

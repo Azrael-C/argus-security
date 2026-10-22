@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "model": "reviewed-benign-autoencoder.json",
+  "thresholds": {
+    "min_precision": 0.90,
+    "min_recall": 0.90,
+    "max_false_alerts_per_hour": 1.0,
+    "max_packet_drop_rate": 0.01,
+    "max_cpu_percent_of_one_core": 80.0,
+    "max_peak_rss_mb": 1024,
+    "max_p99_processing_ms": 10.0
+  },
+  "scenarios": [
+    {
+      "id": "benign-one-hour",
+      "pcap": "data/benign.pcap",
+      "auth_log": "data/benign-auth.log",
+      "sensor_health": "data/benign-health.json",
+      "target_ip": "10.10.20.10",
+      "ssh_port": 22,
+      "log_year": 2026,
+      "log_timezone": "UTC",
+      "duration_seconds": 3600,
+      "labels": []
+    },
+    {
+      "id": "attack-mix",
+      "pcap": "data/attack-mix.pcap",
+      "auth_log": "data/attack-mix-auth.log",
+      "sensor_health": "data/attack-mix-health.json",
+      "target_ip": "10.10.20.10",
+      "ssh_port": 22,
+      "log_year": 2026,
+      "log_timezone": "UTC",
+      "duration_seconds": 600,
+      "labels": [
+        {"vector": "SSH_BRUTE_FORCE_V1", "source_ip": "10.10.20.21", "start": "2026-10-22T09:00:00+00:00", "max_delay_seconds": 120},
+        {"vector": "PORT_SCAN_T1046", "source_ip": "10.10.20.22", "start": "2026-10-22T09:02:00+00:00", "max_delay_seconds": 120},
+        {"vector": "PASSWORD_SPRAY_T1110_003", "source_ip": "10.10.20.24", "start": "2026-10-22T09:04:00+00:00", "max_delay_seconds": 120}
+      ]
+    }
+  ]
+}

@@ -100,6 +100,9 @@ def main() -> int:
     serve.add_argument("--threat-feed", type=Path)
     serve.add_argument("--enable-capture", action="store_true")
     serve.add_argument("--enable-response", action="store_true")
+    serve.add_argument("--management-ip", action="append", default=[],
+                       help="management source IP that automatic blocking must never affect")
+    serve.add_argument("--max-active-blocks", type=int, default=256)
     serve.add_argument("--public-key", type=Path)
     serve.add_argument("--manifest", type=Path)
     serve.add_argument("--integrity-root", type=Path)
@@ -128,6 +131,9 @@ def main() -> int:
     live.add_argument("--enable-response", action="store_true",
                       help="enable nftables INPUT blocking on this protected host")
     live.add_argument("--allow-private-mitigation", action="store_true")
+    live.add_argument("--management-ip", action="append", default=[],
+                      help="management source IP that automatic blocking must never affect")
+    live.add_argument("--max-active-blocks", type=int, default=256)
     live.add_argument("--public-key", type=Path)
     live.add_argument("--manifest", type=Path)
     live.add_argument("--integrity-root", type=Path)
@@ -145,6 +151,8 @@ def main() -> int:
     if args.command == "live":
         if args.enable_response and (not args.public_key or not args.manifest):
             parser.error("active response requires --public-key and --manifest")
+        if args.enable_response and not args.management_ip:
+            parser.error("active response requires at least one --management-ip")
         if args.manifest and not args.public_key:
             parser.error("--manifest requires --public-key")
         if args.allow_private_mitigation and not args.enable_response:
@@ -163,6 +171,7 @@ def main() -> int:
                             journal_unit=args.auth_journal_unit,
                             enable_response=args.enable_response,
                             allow_private_mitigation=args.allow_private_mitigation, integrity=monitor,
+                            management_ips=tuple(args.management_ip), max_active_blocks=args.max_active_blocks,
                             ml_model=args.ml_model, cuda_library=args.cuda_lib,
                             dpi_pattern=args.dpi_pattern.encode("utf-8"))
         try:
@@ -176,6 +185,8 @@ def main() -> int:
         parser.error("ARGUS_API_TOKEN is required when binding beyond localhost")
     if args.enable_response and (not token or not args.public_key or not args.manifest):
         parser.error("active response requires ARGUS_API_TOKEN, --public-key, and --manifest")
+    if args.enable_response and not args.management_ip:
+        parser.error("active response requires at least one --management-ip")
     if args.manifest and not args.public_key:
         parser.error("--manifest requires --public-key")
     from .api import AppConfig, create_app
@@ -184,7 +195,9 @@ def main() -> int:
                                capture_dir=args.captures, token=token, geoip_db=args.geoip_db,
                                threat_feed=args.threat_feed, capture_enabled=args.enable_capture,
                                response_enabled=args.enable_response, public_key_path=args.public_key,
-                               manifest_path=args.manifest, integrity_root=args.integrity_root))
+                               manifest_path=args.manifest, integrity_root=args.integrity_root,
+                               management_ips=tuple(args.management_ip),
+                               max_active_blocks=args.max_active_blocks))
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 

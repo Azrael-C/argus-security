@@ -1,6 +1,7 @@
 """Cross-page consistency checks for the offline investigation console."""
 
 import os
+import sys
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -85,4 +86,8 @@ def test_console_pages_and_filters_share_the_replay_result(tmp_path):
     assert len(window.monitor_chart.windows) == 2
     window.monitor_filter.setCurrentIndex(1)
     assert window.monitor_table.rowCount() == 1
+    window._nav_to(6)
+    assert window.pages.currentIndex() == 6
+    assert window.live_start_button.isEnabled() is (sys.platform == "linux")
+    assert window.live_cards["loss"].value.text() == "—"
     window.close()

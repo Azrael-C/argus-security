@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import struct
+import uuid
 from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -58,6 +59,9 @@ class TransitionRecord:
     path_code: int = 0
     guard_mask: int = 0
     evidence_timestamp: datetime | None = None
+    capture_id: str | None = None
+    ml_score: float | None = None
+    transition_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         value = asdict(self)
@@ -188,6 +192,8 @@ class EFSMEngine:
         self.edge_ids = {id(edge): index + 1 for index, edge in enumerate(self.rule["transitions"])}
         self.flows: OrderedDict[str, _Flow] = OrderedDict()
         self.evictions = 0
+        self.session_id = uuid.uuid4().hex
+        self.sequence = 0
         from .native_core import NativeFeatureEngine
         self.native = NativeFeatureEngine.from_environment()
 
@@ -283,6 +289,7 @@ class EFSMEngine:
             if native_vector is not None:
                 vector = native_vector
         state = self.states[flow.state]
+        self.sequence += 1
         return TransitionRecord(
             timestamp=now, rule_id=self.rule["id"], flow_id=event.flow_id,
             source_ip=event.source_ip, target_ip=event.target_ip,
@@ -294,4 +301,5 @@ class EFSMEngine:
             violation=selected is None, dwell_ms=dwell_ms,
             feature_vector=vector.values, path_code=vector.path_code, guard_mask=vector.guard_mask,
             evidence_timestamp=event.evidence_timestamp,
+            transition_id=f"{self.session_id}:{self.sequence}",
         )

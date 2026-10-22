@@ -6,10 +6,12 @@ import base64
 import binascii
 import hmac
 import json
+import ipaddress
+import re
 import threading
 from contextlib import asynccontextmanager
 from collections import OrderedDict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -18,7 +20,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .analytics import SEVERITY, VariableAnomalyModel, cluster_incidents
+from .analytics import SEVERITY, VariableAnomalyModel, cluster_incidents, risk_score
 from .efsm import EFSMEngine, EFSMEvent, TransitionRecord, load_rule, validate_rule
 from .forensics import TransitionJournal
 from .geo import GeoEnricher
@@ -27,7 +29,7 @@ from .packet_inspection import PacketStore
 from .network import parse_frame
 from .readers import PacketFrame
 from .query import QueryFilters, translate
-from .response import FirewallDriver, ResponseHooks
+from .response import ActionAudit, FirewallDriver, ResponseHooks
 from .security import IntegrityMonitor, verify_signature
 
 
@@ -91,6 +93,19 @@ class BaselineResponse(StrictModel):
     feature_names: tuple[str, ...]
 
 
+class ArmedRequest(StrictModel):
+    armed: bool
+
+
+class UnblockRequest(StrictModel):
+    source_ip: str
+
+    @field_validator("source_ip")
+    @classmethod
+    def valid_ip(cls, value: str) -> str:
+        return str(ipaddress.ip_address(value))
+
+
 @dataclass(slots=True)
 class AppConfig:
     rule_path: Path
@@ -104,6 +119,8 @@ class AppConfig:
     public_key_path: Path | None = None
     manifest_path: Path | None = None
     integrity_root: Path | None = None
+    management_ips: tuple[str, ...] = ()
+    max_active_blocks: int = 256
 
 
 def _record_from_dict(raw: dict[str, Any]) -> TransitionRecord:
@@ -119,12 +136,16 @@ def _record_from_dict(raw: dict[str, Any]) -> TransitionRecord:
         feature_vector=tuple(raw.get("feature_vector", ())), path_code=raw.get("path_code", 0),
         guard_mask=raw.get("guard_mask", 0),
         evidence_timestamp=datetime.fromisoformat(raw["evidence_timestamp"]) if raw.get("evidence_timestamp") else None,
+        capture_id=raw.get("capture_id"), ml_score=raw.get("ml_score"),
+        transition_id=raw.get("transition_id"),
     )
 
 
 def create_app(config: AppConfig) -> FastAPI:
     if config.response_enabled and (not config.token or not config.public_key_path or not config.manifest_path):
         raise ValueError("active response requires token, public key, and signed manifest")
+    if config.response_enabled and not config.management_ips:
+        raise ValueError("active response requires at least one management IP allowlist entry")
     lock = threading.RLock()
     engine = EFSMEngine(load_rule(config.rule_path))
     journal = TransitionJournal(config.database_path, audit_path=config.database_path.with_suffix(".audit.zst"))
@@ -133,7 +154,11 @@ def create_app(config: AppConfig) -> FastAPI:
     geo = GeoEnricher(config.geoip_db, config.threat_feed)
     recorder = PacketWindowRecorder(config.capture_dir) if config.capture_enabled else None
     packets = PacketStore(config.database_path.with_suffix(".packets.sqlite")) if config.capture_enabled else None
-    hooks = ResponseHooks([FirewallDriver(enabled=config.response_enabled)], threshold=65)
+    audit = ActionAudit(config.database_path.with_suffix(".prevention.jsonl"))
+    firewall = FirewallDriver(enabled=config.response_enabled,
+                              management_ips=("127.0.0.1", "::1", *config.management_ips),
+                              max_active_blocks=config.max_active_blocks, audit=audit)
+    hooks = ResponseHooks([firewall], threshold=65)
     public_key = config.public_key_path.read_bytes() if config.public_key_path else None
     integrity = (IntegrityMonitor(config.integrity_root or Path.cwd(), config.manifest_path, public_key)
                  if config.manifest_path is not None and public_key is not None else None)
@@ -174,14 +199,54 @@ def create_app(config: AppConfig) -> FastAPI:
     @app.get("/api/v1/health", dependencies=[Depends(authorize)])
     def health() -> dict[str, Any]:
         with lock:
+            sensor_health = None
+            health_path = config.database_path.with_suffix(".health.json")
+            if health_path.is_file():
+                try:
+                    sensor_health = json.loads(health_path.read_text(encoding="utf-8"))
+                    updated = datetime.fromisoformat(sensor_health["updated_at"])
+                    sensor_health["stale"] = datetime.now(timezone.utc) - updated > timedelta(seconds=5)
+                except (OSError, ValueError, KeyError, TypeError):
+                    sensor_health = {"stale": True, "error": "sensor telemetry unavailable"}
             return {"status": "compromised" if integrity is not None and integrity.status != "healthy" else "ok",
                     "active_rule": engine.rule["id"], "active_flows": len(engine.flows),
                     "journal_backlog": len(journal.queue), "journal_dropped": journal.dropped,
                     "audit_error": journal.audit_error,
                     "baseline_trained": anomaly.model is not None, "capture_enabled": recorder is not None,
                     "response_enabled": config.response_enabled,
+                    "response_armed": bool(firewall.armed) and (integrity is None or integrity.status == "healthy"),
+                    "active_blocks": len(firewall.active_blocks), "prevention_audit_head": audit.head,
+                    "sensor": sensor_health,
                     "integrity": integrity.status if integrity is not None else "unconfigured",
                     "integrity_detail": integrity.detail if integrity is not None else []}
+
+    @app.get("/api/v1/prevention", dependencies=[Depends(authorize)])
+    def prevention_status() -> dict[str, Any]:
+        with lock:
+            return {"configured": firewall.enabled, "armed": bool(firewall.armed),
+                    "effective_armed": bool(firewall.armed) and
+                    (integrity is None or integrity.status == "healthy"),
+                    "active_blocks": len(firewall.active_blocks),
+                    "max_active_blocks": firewall.max_active_blocks,
+                    "management_ips": firewall.management_ips, "audit_head": audit.head}
+
+    @app.post("/api/v1/prevention/armed", dependencies=[Depends(authorize)])
+    def set_prevention_armed(body: ArmedRequest) -> dict[str, Any]:
+        with lock:
+            if not config.response_enabled:
+                raise HTTPException(status_code=409, detail="active response is not configured")
+            if body.armed and integrity is not None and integrity.status != "healthy":
+                raise HTTPException(status_code=503, detail="file integrity check failed")
+            audit.append("arm" if body.armed else "disarm", "local", "applied")
+            firewall.armed = body.armed
+            return {"armed": firewall.armed, "audit_head": audit.head}
+
+    @app.post("/api/v1/prevention/unblock", dependencies=[Depends(authorize)])
+    def manual_unblock(body: UnblockRequest) -> dict[str, Any]:
+        with lock:
+            if not config.response_enabled:
+                raise HTTPException(status_code=409, detail="active response is not configured")
+            return firewall.unblock(body.source_ip, operator="api")
 
     @app.get("/api/v1/rules", response_model=RuleResponse, dependencies=[Depends(authorize)])
     def get_rule() -> RuleResponse:
@@ -240,7 +305,6 @@ def create_app(config: AppConfig) -> FastAPI:
                 record = engine.consume(event)
             except ValueError as error:
                 raise HTTPException(status_code=422, detail=str(error)) from error
-            journal.append(record)
             if frame is not None and summary is not None and packets is not None:
                 packets.add(frame, summary, efsm_state=record.to_state, violation=record.violation)
             recent.append(record)
@@ -252,6 +316,8 @@ def create_app(config: AppConfig) -> FastAPI:
                 capture_id = f"{record.rule_id}-{int(record.timestamp.timestamp())}-{len(recent)}"
                 if not recorder.trigger(capture_id, record.timestamp):
                     capture_id = None
+            record = replace(record, capture_id=capture_id, ml_score=score)
+            journal.append(record)
             key = (record.source_ip, record.target_ip)
             if key not in activity and len(activity) >= 100_000:
                 activity.popitem(last=False)
@@ -267,6 +333,58 @@ def create_app(config: AppConfig) -> FastAPI:
             actions = hooks.trigger(record, incident_risk)
             return EventResponse(transition=record.to_dict(), anomaly_score=score,
                                  response_actions=actions, capture_id=capture_id)
+
+    @app.get("/api/v1/alerts", dependencies=[Depends(authorize)])
+    def alerts(since: datetime | None = None, until: datetime | None = None,
+               attack_vector: str | None = None, min_risk: float = Query(default=0, ge=0, le=100),
+               limit: int = Query(default=100, ge=1, le=500)) -> dict[str, Any]:
+        now = datetime.now(timezone.utc)
+        start = since or now - timedelta(days=7)
+        end = until or now
+        if start.tzinfo is None or end.tzinfo is None or start > end:
+            raise HTTPException(status_code=422, detail="valid timezone-aware time window required")
+        filters: dict[str, Any] = {"since": start.isoformat(), "until": end.isoformat()}
+        if attack_vector:
+            filters["rule_id"] = attack_vector
+        with lock:
+            journal.flush(limit=journal.queue_limit)
+            rows = journal.search(filters, limit=5000)
+        selected = []
+        for row in rows:
+            if not (row["terminal"] or row["violation"]):
+                continue
+            record = _record_from_dict(row)
+            score, _ = risk_score([record], anomaly_score=record.ml_score or 0.0)
+            if score < min_risk:
+                continue
+            selected.append({"id": row["id"], "timestamp": row["timestamp"],
+                             "attack_vector": row["rule_id"], "risk_score": score,
+                             "severity": row["severity"], "source_ip": row["source_ip"],
+                             "target_ip": row["target_ip"], "flow_id": row["flow_id"],
+                             "efsm_state": row["to_state"], "ml_score": row.get("ml_score"),
+                             "capture_id": row.get("capture_id")})
+            if len(selected) >= limit:
+                break
+        return {"alerts": selected, "count": len(selected), "scanned": len(rows),
+                "truncated_scan": len(rows) == 5000}
+
+    @app.get("/api/v1/alerts/{transition_id}", dependencies=[Depends(authorize)])
+    def alert_detail(transition_id: int) -> dict[str, Any]:
+        with lock:
+            journal.flush(limit=journal.queue_limit)
+            row = journal.get(transition_id)
+            if row is None or not (row["terminal"] or row["violation"]):
+                raise HTTPException(status_code=404, detail="alert not found")
+            stamp = datetime.fromisoformat(row["timestamp"])
+            nearby = (packets.evidence(row["source_ip"], row["target_ip"],
+                                       (stamp - timedelta(seconds=15)).isoformat(),
+                                       (stamp + timedelta(seconds=15)).isoformat())
+                      if packets is not None else [])
+            capture_id = row.get("capture_id")
+            capture_path = config.capture_dir / f"{capture_id}.pcap" if capture_id else None
+            return {"alert": row, "timeline": journal.timeline(row["flow_id"]),
+                    "packets": nearby, "pcap": {"id": capture_id,
+                    "status": "ready" if capture_path and capture_path.is_file() else "pending" if capture_id else "unavailable"}}
 
     @app.get("/api/v1/transitions", dependencies=[Depends(authorize)])
     def transitions(since: datetime, until: datetime, rule_id: str | None = None,
@@ -347,9 +465,12 @@ def create_app(config: AppConfig) -> FastAPI:
 
     @app.get("/api/v1/pcap/{capture_id}", dependencies=[Depends(authorize)])
     def capture(capture_id: str) -> FileResponse:
-        if recorder is None or capture_id not in recorder.completed:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", capture_id):
+            raise HTTPException(status_code=404, detail="capture not found")
+        path = config.capture_dir / f"{capture_id}.pcap"
+        if not path.is_file():
             raise HTTPException(status_code=404, detail="capture not found or post-window still open")
-        return FileResponse(recorder.completed[capture_id], media_type="application/vnd.tcpdump.pcap")
+        return FileResponse(path, media_type="application/vnd.tcpdump.pcap")
 
     @app.get("/api/v1/packets", dependencies=[Depends(authorize)])
     def packet_list(display_filter: str = "", limit: int = Query(default=500, ge=1, le=5000)) -> dict[str, Any]:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import ast
 import hashlib
+import os
 import platform
 import shutil
 import subprocess
@@ -16,6 +17,20 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
+
+
+def build_environment() -> dict[str, str]:
+    """Keep unrelated DLL directories on the host PATH out of Windows bundles."""
+    environment = os.environ.copy()
+    if sys.platform == "win32":
+        windows = Path(environment.get("SystemRoot", r"C:\Windows"))
+        environment["PATH"] = os.pathsep.join(str(path) for path in (
+            Path(sys.prefix) / "Scripts", Path(sys.prefix), Path(sys.base_prefix),
+            windows / "System32", windows,
+        ))
+        environment.pop("QT_PLUGIN_PATH", None)
+        environment.pop("QT_QPA_PLATFORM_PLUGIN_PATH", None)
+    return environment
 
 
 def project_version() -> str:
@@ -45,13 +60,13 @@ def platform_label() -> str:
 def _launcher(stage: Path, label: str) -> None:
     if label.startswith("windows"):
         launchers = {
-            "run-argus-gui.cmd": '@echo off\r\n"%~dp0argus\\argus.exe" gui %*\r\n',
-            "run-argus-v1.cmd": '@echo off\r\n"%~dp0argus\\argus.exe" v1 %*\r\n',
+            "run-argus-gui.cmd": '@echo off\r\n"%~dp0argus.exe" %*\r\n',
+            "run-argus-v1.cmd": '@echo off\r\n"%~dp0argus.exe" v1 %*\r\n',
         }
     else:
         launchers = {
-            "run-argus-gui.sh": '#!/usr/bin/env sh\nexec "$(dirname "$0")/argus/argus" gui "$@"\n',
-            "run-argus-v1.sh": '#!/usr/bin/env sh\nexec "$(dirname "$0")/argus/argus" v1 "$@"\n',
+            "run-argus-gui.sh": '#!/usr/bin/env sh\nexec "$(dirname "$0")/argus" "$@"\n',
+            "run-argus-v1.sh": '#!/usr/bin/env sh\nexec "$(dirname "$0")/argus" v1 "$@"\n',
         }
     for name, contents in launchers.items():
         destination = stage / name
@@ -63,34 +78,38 @@ def _launcher(stage: Path, label: str) -> None:
 def build() -> Path:
     label = platform_label()
     version = project_version()
+    environment = build_environment()
     DIST.mkdir(exist_ok=True)
     subprocess.run(
-        [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir",
+        [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
          "--name", "argus", "--paths", str(ROOT / "src"),
          "--collect-data", "argus_security", "--hidden-import", "argus_security.gui",
          "--distpath", str(DIST), "--workpath", str(ROOT / "build" / "pyinstaller"),
          "--specpath", str(ROOT / "build"), str(ROOT / "scripts" / "frozen_entry.py")],
-        check=True, cwd=ROOT,
+        check=True, cwd=ROOT, env=environment,
     )
-    bundle = DIST / "argus"
-    executable = bundle / ("argus.exe" if label.startswith("windows") else "argus")
+    executable = DIST / ("argus.exe" if label.startswith("windows") else "argus")
     if not executable.is_file():
         raise FileNotFoundError(executable)
-    subprocess.run([str(executable), "--self-test"], check=True, cwd=ROOT, timeout=60)
-    subprocess.run([str(executable), "--version"], check=True, cwd=ROOT, timeout=30)
 
     archive_name = f"argus-{version}-{label}-preview"
     with tempfile.TemporaryDirectory(prefix="argus-package-", dir=DIST) as temporary:
         staging_root = Path(temporary)
         stage = staging_root / archive_name
         stage.mkdir()
-        shutil.copytree(bundle, stage / "argus", symlinks=True)
+        shutil.copy2(executable, stage / executable.name)
+        staged_executable = stage / executable.name
+        subprocess.run([str(staged_executable), "--self-test"], check=True, cwd=stage,
+                       timeout=60, env=environment)
+        subprocess.run([str(staged_executable), "--version"], check=True, cwd=stage,
+                       timeout=30, env=environment)
         shutil.copy2(ROOT / "LICENSE", stage / "LICENSE")
         shutil.copy2(ROOT / "docs" / "versions" / "v1.0" / "PACKAGING.md",
                      stage / "README-PORTABLE.md")
         rules = stage / "rules"
         rules.mkdir()
-        shutil.copy2(ROOT / "rules" / "ssh_bruteforce_v1.json", rules)
+        for rule in (ROOT / "rules").glob("*.json"):
+            shutil.copy2(rule, rules)
         if label.startswith("linux"):
             shutil.copy2(ROOT / "scripts" / "nft-argus-lab.nft", stage)
         _launcher(stage, label)

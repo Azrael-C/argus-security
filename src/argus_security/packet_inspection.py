@@ -117,6 +117,7 @@ class PacketStore:
             sequence INTEGER, payload_offset INTEGER NOT NULL, raw BLOB NOT NULL
           );
           CREATE INDEX IF NOT EXISTS packet_time ON packets(timestamp, id);
+          CREATE INDEX IF NOT EXISTS packet_evidence ON packets(source_ip,target_ip,timestamp,id);
           CREATE INDEX IF NOT EXISTS packet_stream ON packets(source_ip,target_ip,source_port,destination_port,sequence);
         """)
         self.max_packets = max_packets
@@ -172,6 +173,19 @@ class PacketStore:
         return [{"no": row[0], "time": row[1], "source": row[2], "target": row[3],
                  "source_port": row[4], "destination_port": row[5], "protocol": row[6],
                  "efsm_state": row[7], "guard_violation": bool(row[8]), "bytes": row[9]} for row in rows]
+
+    def evidence(self, source_ip: str, target_ip: str, since: str, until: str,
+                 *, limit: int = 100) -> list[dict[str, Any]]:
+        with self.lock:
+            rows = self.connection.execute(
+                """SELECT id,timestamp,source_ip,target_ip,destination_port,protocol,efsm_state
+                   FROM packets WHERE source_ip=? AND target_ip=? AND timestamp>=? AND timestamp<=?
+                   ORDER BY timestamp,id LIMIT ?""",
+                (source_ip, target_ip, since, until, min(max(limit, 1), 500)),
+            ).fetchall()
+        return [{"no": row[0], "time": row[1], "source": row[2], "target": row[3],
+                 "destination_port": row[4], "protocol": row[5], "efsm_state": row[6]}
+                for row in rows]
 
     def detail(self, number: int) -> dict[str, Any] | None:
         with self.lock:

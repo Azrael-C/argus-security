@@ -9,6 +9,7 @@
     "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"},
     "version": {"type": "integer", "minimum": 1},
     "description": {"type": "string", "maxLength": 512},
+    "mitre_technique": {"type": "string", "pattern": "^T[0-9]{4}(\\.[0-9]{3})?$"},
     "initial_state": {"type": "string"},
     "states": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/state"}},
     "variables": {"type": "object", "maxProperties": 32, "additionalProperties": {"type": ["integer", "number", "string", "boolean", "null"]}},

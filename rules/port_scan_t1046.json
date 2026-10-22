@@ -1,0 +1,18 @@
+{
+  "id": "PORT_SCAN_T1046",
+  "version": 1,
+  "description": "Twenty distinct destination ports probed by one source in 60 seconds.",
+  "mitre_technique": "T1046",
+  "initial_state": "observing",
+  "states": [
+    {"id": "observing", "severity": "info"},
+    {"id": "alert", "severity": "high", "terminal": true}
+  ],
+  "variables": {},
+  "transitions": [
+    {"from": "observing", "event": "port_scan_probe", "to": "alert", "guards": [{"field": "event.distinct_ports", "op": "gte", "value": 20}]},
+    {"from": "observing", "event": "port_scan_probe", "to": "observing"},
+    {"from": "alert", "event": "port_scan_probe", "to": "observing", "guards": [{"field": "event.distinct_ports", "op": "lt", "value": 20}]},
+    {"from": "alert", "event": "port_scan_probe", "to": "alert"}
+  ]
+}
