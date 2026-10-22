@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import os
+import socket
+import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from importlib.resources import files
+from pathlib import Path
 
-from PySide6.QtCore import QPointF, Qt, QThread, Signal
+from PySide6.QtCore import QPointF, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPainterPath, QPen, QPolygonF, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -38,7 +43,7 @@ from PySide6.QtWidgets import (
 from .detector import DetectorConfig
 from .capture_metadata import load_capture_metadata
 from .ingest import parse_timezone
-from .models import Alert, ReplayResult
+from .models import Alert, ReplayMetrics, ReplayResult
 from .monitoring import ActivityWindow
 from .replay import run_replay
 
@@ -177,6 +182,44 @@ class ReplayWorker(QThread):
             self.completed.emit(run_replay(**self.settings))
         except Exception as error:
             self.failed.emit(str(error))
+
+
+class LiveWorker(QThread):
+    """Own the AF_PACKET sensor outside the Qt event thread."""
+
+    alert = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, settings: dict) -> None:
+        super().__init__()
+        self.settings = settings
+        self.sensor = None
+        self.stop_requested = False
+
+    def run(self) -> None:
+        try:
+            from .efsm import load_rule
+            from .sensor import LiveSensor
+            self.sensor = LiveSensor(
+                interface=self.settings["interface"], target_ip=self.settings["target"],
+                rule=load_rule(self.settings["rule"]), database=self.settings["database"],
+                capture_dir=self.settings["captures"], auth_log=self.settings["auth_log"],
+                journal_unit=self.settings["journal_unit"],
+                auth_timezone=self.settings["timezone"],
+                ml_model=self.settings["ml_model"], cuda_library=self.settings["cuda_library"],
+                on_transition=lambda record: self.alert.emit(record) if record.terminal or record.violation else None,
+            )
+            if self.stop_requested:
+                self.sensor.close()
+                return
+            self.sensor.run()
+        except Exception as error:
+            self.failed.emit(str(error))
+
+    def stop(self) -> None:
+        self.stop_requested = True
+        if self.sensor is not None:
+            self.sensor.stop()
 
 
 class MetricCard(QFrame):
@@ -436,11 +479,11 @@ class AlertEvidenceCard(QFrame):
 
 
 class MainWindow(QMainWindow):
-    PAGE_NAMES = ("Dashboard", "Reports", "Correlation", "Alerts", "Settings", "AI/ML")
+    PAGE_NAMES = ("Dashboard", "Reports", "Correlation", "Alerts", "Settings", "AI/ML", "Live")
 
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Offline intrusion investigation")
+        self.setWindowTitle("Intrusion investigation")
         self.resize(1280, 840)
         self.setMinimumSize(1040, 690)
         self.worker: ReplayWorker | None = None
@@ -449,6 +492,11 @@ class MainWindow(QMainWindow):
         self.visible_alert_indices: list[int] = []
         self.alert_cards: dict[int, AlertEvidenceCard] = {}
         self.report_mode = 0
+        self.live_worker: LiveWorker | None = None
+        self.live_mode = False
+        self.live_metrics = ReplayMetrics()
+        data_root = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))) / "argus"
+        self.live_database = data_root / "argus-v1.sqlite"
 
         self.root = QWidget()
         self.root.setObjectName("root")
@@ -466,6 +514,7 @@ class MainWindow(QMainWindow):
             self._alerts_page(),
             self._settings_page(),
             self._monitoring_page(),
+            self._live_page(),
         ):
             self.pages.addWidget(page)
         shell.addWidget(self.pages, 1)
@@ -476,6 +525,9 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("F5"), self).activated.connect(self.start_replay)
         QShortcut(QKeySequence.StandardKey.Find, self).activated.connect(self._focus_search)
         QShortcut(QKeySequence("Ctrl+E"), self).activated.connect(self.export_json)
+        self.live_timer = QTimer(self)
+        self.live_timer.setInterval(1000)
+        self.live_timer.timeout.connect(self._refresh_live_health)
 
     @staticmethod
     def _label(text: str, role: str) -> QLabel:
@@ -533,7 +585,7 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout(bar)
         row.setContentsMargins(17, 0, 15, 0)
         row.setSpacing(0)
-        context = self._label("OFFLINE  /  EVE-NG", "navContext")
+        context = self._label("LOCAL  /  EVE-NG", "navContext")
         context.setFixedWidth(156)
         row.addWidget(context)
         self.nav_buttons: list[QPushButton] = []
@@ -595,7 +647,8 @@ class MainWindow(QMainWindow):
         page, box = self._page()
         title = self._label("Events overview", "pageTitle")
         box.addWidget(title)
-        box.addWidget(self._label("Local replay summary from the imported SSH log and PCAP.", "muted"))
+        self.dashboard_subtitle = self._label("Local replay summary from the imported SSH log and PCAP.", "muted")
+        box.addWidget(self.dashboard_subtitle)
         metrics = QHBoxLayout()
         metrics.setSpacing(9)
         self.cards = {
@@ -878,6 +931,78 @@ class MainWindow(QMainWindow):
         box.addWidget(table_panel, 3)
         return page
 
+    def _live_page(self) -> QWidget:
+        page, box = self._page()
+        box.addWidget(self._label("Live sensor", "pageTitle"))
+        note = self._label(
+            "Linux AF_PACKET capture runs in this desktop process. Detection is armed for alerts; "
+            "firewall prevention stays disarmed in the desktop preview.", "muted")
+        note.setWordWrap(True)
+        box.addWidget(note)
+        panel, form = self._surface("Capture source")
+        grid = QGridLayout()
+        self.live_interface = QComboBox()
+        self.live_interface.setEditable(True)
+        for _, name in socket.if_nameindex() if sys.platform == "linux" else []:
+            if name != "lo":
+                self.live_interface.addItem(name)
+        if self.live_interface.count() == 0:
+            self.live_interface.addItem("eth0")
+        self.live_target = QLineEdit()
+        self.live_target.setPlaceholderText("Protected host IP from EVE-NG / DHCP")
+        self.live_auth_log = QLineEdit()
+        self.live_auth_log.setPlaceholderText("/var/log/auth.log (optional)")
+        self.live_journal_unit = QLineEdit()
+        self.live_journal_unit.setPlaceholderText("sshd (optional; use one auth source)")
+        self.live_rule = QLineEdit(str(files("argus_security").joinpath("ssh_bruteforce_v1.json")))
+        self.live_ml_model = QLineEdit()
+        self.live_ml_model.setPlaceholderText("Optional trained autoencoder JSON")
+        self.live_cuda_library = QLineEdit()
+        self.live_cuda_library.setPlaceholderText("Optional CUDA library; CPU fallback is automatic")
+        grid.addLayout(self._field("Capture interface", self.live_interface), 0, 0)
+        grid.addLayout(self._field("Protected host IP", self.live_target), 0, 1)
+        grid.addLayout(self._field("OpenSSH log", self.live_auth_log), 1, 0)
+        grid.addLayout(self._field("Journal unit", self.live_journal_unit), 1, 1)
+        grid.addLayout(self._field("EFSM rule file", self.live_rule), 2, 0, 1, 2)
+        grid.addLayout(self._field("ML model", self.live_ml_model), 3, 0)
+        grid.addLayout(self._field("CUDA library", self.live_cuda_library), 3, 1)
+        form.addLayout(grid)
+        actions = QHBoxLayout()
+        self.live_start_button = QPushButton("Start live capture")
+        self.live_start_button.setObjectName("primary")
+        self.live_start_button.clicked.connect(self.start_live)
+        self.live_stop_button = QPushButton("Stop capture")
+        self.live_stop_button.setEnabled(False)
+        self.live_stop_button.clicked.connect(self.stop_live)
+        actions.addWidget(self.live_start_button)
+        actions.addWidget(self.live_stop_button)
+        actions.addStretch()
+        form.addLayout(actions)
+        box.addWidget(panel)
+        metrics = QHBoxLayout()
+        self.live_cards = {
+            "frames": MetricCard("Captured", "Raw frames received"),
+            "loss": MetricCard("Capture loss", "Queue and kernel drops"),
+            "latency": MetricCard("p99 processing", "Measured event loop time"),
+            "alerts": MetricCard("Alerts", "Terminal transitions"),
+        }
+        for card in self.live_cards.values():
+            metrics.addWidget(card, 1)
+        box.addLayout(metrics)
+        status_panel, status_box = self._surface("Sensor health")
+        self.live_status = self._label("Stopped · IDS only · prevention DISARMED", "muted")
+        self.live_status.setWordWrap(True)
+        status_box.addWidget(self.live_status)
+        open_alerts = QPushButton("Open alert queue")
+        open_alerts.clicked.connect(lambda: self._nav_to(3))
+        status_box.addWidget(open_alerts)
+        box.addWidget(status_panel)
+        box.addStretch()
+        if sys.platform != "linux":
+            self.live_start_button.setEnabled(False)
+            self.live_status.setText("Live AF_PACKET capture requires Linux. Replay and investigation are available here.")
+        return page
+
     def _evidence_settings(self) -> QWidget:
         page, box = self._page()
         box.addWidget(self._label("Evidence sources", "pageTitle"))
@@ -985,7 +1110,8 @@ class MainWindow(QMainWindow):
         self.pages.setCurrentIndex(index)
         for number, button in enumerate(self.nav_buttons):
             button.setChecked(number == index)
-        section = ("Events overview", "Event reports", "SSH brute force", "Active replay", "Replay setup", "Activity monitor")[index]
+        section = ("Events overview", "Event reports", "SSH brute force", "Alert queue",
+                   "Replay setup", "Activity monitor", "Capture controls")[index]
         self.breadcrumb.setText(f"{self.PAGE_NAMES[index]}  /  {section}")
 
     def _report_to(self, index: int) -> None:
@@ -1094,7 +1220,15 @@ class MainWindow(QMainWindow):
                 ))
                 self.recent_layout.insertWidget(self.recent_layout.count() - 1, item)
 
-        if metrics is None:
+        self.dashboard_subtitle.setText(
+            "Live sensor alerts and packet health from the selected interface." if self.live_mode else
+            "Local replay summary from the imported SSH log and PCAP.")
+        if self.live_mode:
+            self.health.setText(
+                f"{metrics.packets_seen if metrics else 0} captured frames · "
+                f"{metrics.auth_successes if metrics else 0} accepted logins · "
+                "Live packet loss and p99 latency are shown in the Live tab.")
+        elif metrics is None:
             self.health.setText("Run health appears after replay. Capture loss is unknown for offline PCAPs.")
         else:
             memory = f"{metrics.peak_rss_mb:.1f} MB" if metrics.peak_rss_mb is not None else "unavailable"
@@ -1317,7 +1451,136 @@ class MainWindow(QMainWindow):
         self._refresh_charts()
         self._refresh_monitor()
 
+    def start_live(self) -> None:
+        if sys.platform != "linux" or self.live_worker is not None and self.live_worker.isRunning():
+            return
+        if self.worker is not None and self.worker.isRunning():
+            QMessageBox.warning(self, "Replay in progress", "Wait for the replay before starting live capture.")
+            return
+        target = self.live_target.text().strip() or self.target.text().strip()
+        try:
+            ipaddress.ip_address(target)
+            local_tz = parse_timezone(self.timezone.text().strip())
+            auth_log = Path(self.live_auth_log.text().strip()) if self.live_auth_log.text().strip() else None
+            journal_unit = self.live_journal_unit.text().strip() or None
+            if auth_log is not None and journal_unit is not None:
+                raise ValueError("Select one OpenSSH auth source, either a file or a journal unit")
+            rule = Path(self.live_rule.text().strip())
+            if not rule.is_file():
+                raise ValueError("EFSM rule file not found")
+            ml_model = Path(self.live_ml_model.text().strip()) if self.live_ml_model.text().strip() else None
+            cuda_library = Path(self.live_cuda_library.text().strip()) if self.live_cuda_library.text().strip() else None
+            if ml_model is not None and not ml_model.is_file():
+                raise ValueError("ML model file not found")
+            if cuda_library is not None and (ml_model is None or not cuda_library.is_file()):
+                raise ValueError("CUDA library requires an ML model and an existing library file")
+        except ValueError as error:
+            QMessageBox.warning(self, "Invalid live settings", str(error))
+            return
+        self.live_mode = True
+        self.alerts = ()
+        self.live_metrics = ReplayMetrics()
+        self.result = ReplayResult(self.alerts, self.live_metrics, False)
+        self._refresh_all()
+        self.run_button.setEnabled(False)
+        self.export_button.setEnabled(True)
+        self.live_start_button.setEnabled(False)
+        self.live_stop_button.setEnabled(True)
+        self.status_pill.setText("LIVE CAPTURE")
+        self.status.setText(f"Starting capture on {self.live_interface.currentText()}…")
+        self.live_worker = LiveWorker({
+            "interface": self.live_interface.currentText().strip(), "target": target,
+            "auth_log": auth_log, "journal_unit": journal_unit, "timezone": local_tz,
+            "rule": rule, "database": self.live_database,
+            "captures": self.live_database.parent / "captures",
+            "ml_model": ml_model, "cuda_library": cuda_library,
+        })
+        self.live_worker.alert.connect(self._live_alert)
+        self.live_worker.failed.connect(self._live_failed)
+        self.live_worker.finished.connect(self._live_finished)
+        self.live_worker.start()
+        self.live_timer.start()
+
+    def stop_live(self) -> None:
+        self.live_stop_button.setEnabled(False)
+        if self.live_worker is not None:
+            self.live_worker.stop()
+        self.live_status.setText("Stopping capture…")
+
+    def _live_alert(self, record) -> None:
+        failures = record.variables_after.get("failures", 0)
+        alert = Alert(
+            timestamp=record.timestamp, source_ip=record.source_ip, target=record.target_ip,
+            rule=record.rule_id, severity=record.severity,
+            failure_count=int(failures) if isinstance(failures, (int, float)) else 0,
+            window_seconds=60, evidence_times=(record.timestamp.isoformat(),),
+            detection_latency_seconds=record.dwell_ms / 1000,
+            explanation=f"{record.event}: {record.from_state} → {record.to_state}. "
+                        f"Flow {record.flow_id}; PCAP {record.capture_id or 'unavailable'}.",
+            network_syn_seen=record.event == "tcp_syn",
+        )
+        self.alerts = (*self.alerts, alert)[-500:]
+        self.live_metrics.alerts_emitted += 1
+        self.result = ReplayResult(self.alerts, self.live_metrics, False)
+        self._refresh_all()
+
+    def _refresh_live_health(self) -> None:
+        try:
+            health = json.loads(self.live_database.with_suffix(".health.json").read_text(encoding="utf-8"))
+            updated = datetime.fromisoformat(health["updated_at"])
+            if datetime.now(timezone.utc) - updated > timedelta(seconds=5):
+                self.live_status.setText("Sensor telemetry is stale; check capture status.")
+                return
+        except (OSError, ValueError, KeyError, TypeError):
+            self.live_status.setText("Waiting for sensor telemetry…")
+            return
+        self.live_metrics.packets_seen = int(health.get("frames_captured", 0))
+        self.live_metrics.auth_failures = int(health.get("auth_failures", 0))
+        self.live_metrics.auth_successes = int(health.get("auth_successes", 0))
+        self.live_metrics.ssh_syn_seen = int(health.get("ssh_syn_seen", 0))
+        self.live_metrics.state_evictions = int(health.get("state_evictions", 0))
+        self.live_cards["frames"].value.setText(str(self.live_metrics.packets_seen))
+        self.live_cards["loss"].value.setText(f"{health.get('capture_loss_percent', 0):.2f}%")
+        latency = health.get("p99_processing_ms")
+        self.live_cards["latency"].value.setText(f"{latency:.2f} ms" if latency is not None else "—")
+        self.live_cards["alerts"].value.setText(str(health.get("terminal_transitions", 0)))
+        self.live_status.setText(
+            f"{'Running' if health.get('running') else 'Stopped'} · "
+            f"ML {health.get('ml_status', 'disabled')} · "
+            f"queue drops {health.get('frames_dropped', 0)} · "
+            f"kernel drops {health.get('kernel_drops', 0)} · "
+            "prevention DISARMED")
+        self.status.setText(f"Live capture · {self.live_metrics.packets_seen} frames · "
+                            f"{self.live_metrics.alerts_emitted} alerts")
+        self._refresh_dashboard()
+        self.monitor_cards["status"].value.setText(str(health.get("ml_status", "disabled")).upper())
+
+    def _live_failed(self, message: str) -> None:
+        self.live_status.setText(f"Capture failed: {message}")
+        QMessageBox.critical(self, "Live capture failed", message)
+
+    def _live_finished(self) -> None:
+        self.live_timer.stop()
+        self.live_mode = False
+        self.live_start_button.setEnabled(sys.platform == "linux")
+        self.live_stop_button.setEnabled(False)
+        self.run_button.setEnabled(True)
+        self.status_pill.setText("CAPTURE STOPPED")
+        self.live_worker = None
+        self.status.setText("Live capture stopped. Retained alerts remain available for investigation.")
+
+    def closeEvent(self, event) -> None:
+        if self.live_worker is not None and self.live_worker.isRunning():
+            self.live_worker.stop()
+            if not self.live_worker.wait(5000):
+                event.ignore()
+                return
+        super().closeEvent(event)
+
     def start_replay(self) -> None:
+        if self.live_mode:
+            QMessageBox.warning(self, "Live capture running", "Stop live capture before starting a replay.")
+            return
         if self.worker is not None and self.worker.isRunning():
             return
         if self.capture_metadata.text().strip():

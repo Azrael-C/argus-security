@@ -30,11 +30,23 @@ comparison on a separate native host and label it as such.
    verify ingestion stops and update is rejected.
 10. Inspect packet summary/tree/hex panes and a known TCP stream against the
     original PCAP. Record unsupported protocols and reconstruction gaps.
+11. Run at least 20 unique TCP destination-port probes from one source inside
+    60 seconds. Repeat the same port to verify that retries do not increase
+    the distinct-port count; verify T1046 source isolation.
+12. Fail authentication for five distinct usernames across sources in one
+    controlled /24 or /64 within 120 seconds. Repeat one username to verify
+    the distinct-account condition; inspect T1110.003 attribution and false
+    positives from shared networks.
 
 Before traffic generation, freeze an expected-alert manifest with source,
 target, times, attack type, and expected terminal count. Hash all input PCAPs,
 logs, rules, model artifacts, and manifests. Run legacy replay on the same
 export to measure regressions.
+Use [EVALUATION.md](EVALUATION.md) to freeze the dataset, thresholds, model,
+and rule hashes before final measurement. Run Suricata EVE and Zeek `conn.log`
+on the exact same PCAP and record their versions and configured signatures.
+Pair live sensor health snapshots with each capture to measure drop rate;
+offline PCAP replay alone cannot determine loss at acquisition.
 
 ## Acceptance gates
 

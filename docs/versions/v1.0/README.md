@@ -1,11 +1,13 @@
 # ARGUS 1.0 development release
 
-**Status:** `1.0.0.dev0`, not validated for production NIPS use. The Git baseline is
+**Status:** `1.0.0.dev1`, not validated for production NIPS use. The Git baseline is
 `0.1.0` and has no `v0.5` tag. This migration preserves that offline SSH replay
 behavior under `argus_security.legacy.replay_v0_5` for the requested logical v0.5
 boundary; it does not claim a historical v0.5 release existed.
 
 Windows/Linux preview package instructions and limits are in [PACKAGING.md](PACKAGING.md).
+The [evaluation harness](EVALUATION.md) and [production gates](PRODUCTION_GATES.md)
+track the expanded capstone scope.
 
 ## Delivered in this branch
 
@@ -59,6 +61,13 @@ manifest covering the deployed program and rule, and then add
 Use `--allow-private-mitigation` only for the isolated RFC1918 lab source.
 
 ## Release blockers
+
+The dev1 desktop adds an in-process Linux Live tab, the T1046 port-scan and
+T1110.003 password-spray rules, persisted live ML scores, a filtered alert API,
+prevention guardrails, and a frozen-input benchmark. The desktop remains IDS-only.
+The hash-chained prevention audit is tamper-evident at application level; a host
+administrator can still replace it. The active-block cap is process-local and
+needs kernel-state reconciliation before production use.
 
 - No EVE-NG live trial or measured packet loss, CPU, p99 latency, or attack accuracy.
 - No local C++/CUDA compiler was available on the Windows development host; the

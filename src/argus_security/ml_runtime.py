@@ -9,6 +9,7 @@ import queue
 import threading
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 
@@ -121,12 +122,15 @@ def _entropy(data: bytes) -> float:
 
 class BatchInferenceWorker:
     def __init__(self, model: AutoencoderModel, *, cuda_library: Path | None = None,
-                 pattern: bytes = b"", batch_size: int = 256) -> None:
+                 pattern: bytes = b"", batch_size: int = 256,
+                 on_result: Callable[[str, dict], None] | None = None) -> None:
         self.model = model
         self.pattern = pattern[:32]
         self.batch_size = batch_size
         self.cuda = CudaBatch(cuda_library, model, capacity=batch_size) if cuda_library else None
-        self.queue: queue.Queue[tuple[tuple[float, ...], bytes]] = queue.Queue(maxsize=4096)
+        self.queue: queue.Queue[tuple[tuple[float, ...], bytes, str | None]] = queue.Queue(maxsize=4096)
+        self.on_result = on_result
+        self.callback_errors = 0
         self.stop_event = threading.Event()
         self.thread = threading.Thread(target=self._run, name="argus-inference", daemon=True)
         self.last: dict | None = None
@@ -135,9 +139,10 @@ class BatchInferenceWorker:
         self.gpu_errors = 0
         self.thread.start()
 
-    def submit(self, values: tuple[float, ...], packet: bytes = b"") -> bool:
+    def submit(self, values: tuple[float, ...], packet: bytes = b"",
+               context: str | None = None) -> bool:
         try:
-            self.queue.put_nowait((values, packet[:2048]))
+            self.queue.put_nowait((values, packet[:2048], context))
             return True
         except queue.Full:
             self.dropped += 1
@@ -155,10 +160,10 @@ class BatchInferenceWorker:
                     batch.append(self.queue.get_nowait())
                 except queue.Empty:
                     break
-            normalized = [self.model.normalize(value) for value, _ in batch]
+            normalized = [self.model.normalize(value) for value, _, _ in batch]
             if self.cuda is not None:
                 try:
-                    results = self.cuda.run(normalized, [packet for _, packet in batch], self.pattern)
+                    results = self.cuda.run(normalized, [packet for _, packet, _ in batch], self.pattern)
                 except RuntimeError:
                     self.gpu_errors += 1
                     self.cuda.close()
@@ -170,11 +175,20 @@ class BatchInferenceWorker:
             if results:
                 self.last = results[-1]
 
-    def _cpu(self, normalized: list[np.ndarray], batch: list[tuple[tuple[float, ...], bytes]]) -> list[dict]:
+            if self.on_result is not None:
+                for (_, _, context), result in zip(batch, results):
+                    if context is not None:
+                        try:
+                            self.on_result(context, result)
+                        except (OSError, ValueError, KeyError) as error:
+                            self.callback_errors += 1
+                            self.last = {**result, "persistence_error": str(error)[:300]}
+
+    def _cpu(self, normalized: list[np.ndarray], batch: list[tuple[tuple[float, ...], bytes, str | None]]) -> list[dict]:
         scores = self.model.score_cpu(np.asarray(normalized))
         return [{"anomaly_error": float(scores[index]), "payload_entropy": _entropy(packet),
                  "dpi_match": bool(self.pattern and self.pattern in packet), "backend": "cpu"}
-                for index, (_, packet) in enumerate(batch)]
+                for index, (_, packet, _) in enumerate(batch)]
 
     def close(self) -> None:
         self.stop_event.set()

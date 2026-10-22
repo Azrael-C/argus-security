@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0.dev1 — development
+
+- Added a one-file desktop launch path and a Linux live sensor tab.
+- Added network port-scan and cross-account password-spray EFSM rules.
+- Added alert/evidence APIs, live health telemetry, and persisted ML scores.
+- Added prevention allowlist, block cap, arm/disarm, manual unblock, and hash-chained action records.
+- Added a frozen-input EVE-NG benchmark and optional Suricata/Zeek comparison.
+- EVE-NG and active prevention validation remain release gates.
+
 ## 1.0.0.dev0 — 2026-10-21
 
 - Added Windows and Linux portable preview archives, a Python wheel and source

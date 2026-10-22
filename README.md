@@ -1,6 +1,6 @@
 # ARGUS Security
 
-ARGUS is an explainable SSH intrusion investigation project. The existing offline replay remains available. The **1.0.0.dev0 development build** adds an EFSM live-sensor path and investigation API; it has not passed EVE-NG validation. See the [1.0 development status](docs/versions/v1.0/README.md), [preview packages](docs/versions/v1.0/PACKAGING.md), and [observed results](docs/versions/v1.0/RESULTS.md).
+ARGUS is an explainable network intrusion investigation project. The existing offline replay remains available. The **1.0.0.dev1 development build** adds a one-file desktop UI, Linux live sensor controls, three EFSM attack rules, an investigation API, and a frozen evaluation harness. It has not passed EVE-NG validation. See the [1.0 development status](docs/versions/v1.0/README.md), [preview packages](docs/versions/v1.0/PACKAGING.md), and [observed results](docs/versions/v1.0/RESULTS.md).
 
 The `argus` CLI and desktop GUI remain an **offline NIDS prototype**. They read packet metadata and SSH authentication outcomes, keep bounded per-source state, show alert evidence, and can save alerts to SQLite. The separate `argus-v1` CLI includes the Linux live sensor and an opt-in response path.
 
@@ -17,7 +17,7 @@ python -m venv .venv
 On Linux, replace `.venv\Scripts\python.exe` with `.venv/bin/python`.
 Activate the environment before using `argus` below, or invoke `.venv\Scripts\argus.exe` on Windows and `.venv/bin/argus` on Linux.
 
-You can also build a runnable Python zipapp without a package build tool: `python scripts/build_zipapp.py`. Install [runtime dependencies](requirements-runtime.txt), then run `python dist/argus-1.0.0.dev0.pyz --help`. The zipapp contains ARGUS code; Scapy and PySide6 remain external dependencies.
+You can also build a runnable Python zipapp without a package build tool: `python scripts/build_zipapp.py`. Install [runtime dependencies](requirements-runtime.txt), then run `python dist/argus-1.0.0.dev1.pyz --help`. The zipapp contains ARGUS code; Scapy and PySide6 remain external dependencies.
 
 Replay evidence exported from an EVE-NG lab:
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import threading
 from collections import deque
@@ -34,6 +35,10 @@ class TransitionJournal:
             CREATE INDEX IF NOT EXISTS transitions_flow_time ON transitions(flow_id, timestamp, id);
             CREATE INDEX IF NOT EXISTS transitions_time ON transitions(timestamp, id);
             CREATE INDEX IF NOT EXISTS transitions_filter ON transitions(rule_id, source_ip, destination_port, timestamp);
+            CREATE TABLE IF NOT EXISTS inference_scores (
+              transition_id TEXT PRIMARY KEY, score REAL NOT NULL, anomaly_error REAL NOT NULL,
+              backend TEXT NOT NULL, payload_entropy REAL NOT NULL, dpi_match INTEGER NOT NULL
+            );
             """
         )
         self.queue: deque[TransitionRecord] = deque()
@@ -98,13 +103,51 @@ class TransitionJournal:
         self.worker = threading.Thread(target=run, name="argus-journal", daemon=True)
         self.worker.start()
 
+    def add_score(self, transition_id: str, result: dict[str, Any], threshold: float) -> None:
+        error = float(result["anomaly_error"])
+        if not math.isfinite(error) or error < 0 or not transition_id:
+            raise ValueError("invalid inference score")
+        score = min(1.0, max(0.0, error / max(threshold, 1e-9)))
+        with self.database_lock, self.connection:
+            self.connection.execute(
+                """INSERT INTO inference_scores
+                   (transition_id,score,anomaly_error,backend,payload_entropy,dpi_match)
+                   VALUES (?,?,?,?,?,?)""",
+                (transition_id, score, error, str(result["backend"]),
+                 float(result["payload_entropy"]), int(bool(result["dpi_match"]))),
+            )
+
+    def _enrich(self, rows: list[tuple[int, str]]) -> list[dict[str, Any]]:
+        items = [{"id": row[0], **json.loads(row[1])} for row in rows]
+        keys = [item["transition_id"] for item in items if item.get("transition_id")]
+        scores = {}
+        for offset in range(0, len(keys), 500):
+            chunk = keys[offset:offset + 500]
+            placeholders = ",".join("?" for _ in chunk)
+            for key, score, error, backend, entropy, match in self.connection.execute(
+                f"SELECT transition_id,score,anomaly_error,backend,payload_entropy,dpi_match "
+                f"FROM inference_scores WHERE transition_id IN ({placeholders})", chunk
+            ):
+                scores[key] = {"ml_score": score, "ml_error": error, "ml_backend": backend,
+                               "payload_entropy": entropy, "dpi_match": bool(match)}
+        for item in items:
+            item.update(scores.get(item.get("transition_id"), {}))
+        return items
+
     def timeline(self, flow_id: str, *, limit: int = 1000) -> list[dict[str, Any]]:
         with self.database_lock:
             rows = self.connection.execute(
                 "SELECT id,payload_json FROM transitions WHERE flow_id=? ORDER BY timestamp,id LIMIT ?",
                 (flow_id, min(max(limit, 1), 5000)),
             ).fetchall()
-            return [{"id": row[0], **json.loads(row[1])} for row in rows]
+            return self._enrich(rows)
+
+    def get(self, transition_id: int) -> dict[str, Any] | None:
+        with self.database_lock:
+            row = self.connection.execute(
+                "SELECT id,payload_json FROM transitions WHERE id=?", (transition_id,)
+            ).fetchone()
+            return self._enrich([row])[0] if row is not None else None
 
     def search(self, filters: dict[str, Any], *, limit: int = 500) -> list[dict[str, Any]]:
         allowed = {"rule_id", "flow_id", "source_ip", "target_ip", "destination_port", "event", "severity", "violation"}
@@ -118,7 +161,7 @@ class TransitionJournal:
         sql = "SELECT id,payload_json FROM transitions WHERE " + " AND ".join(clauses) + " ORDER BY timestamp DESC,id DESC LIMIT ?"
         with self.database_lock:
             rows = self.connection.execute(sql, values).fetchall()
-            return [{"id": row[0], **json.loads(row[1])} for row in rows]
+            return self._enrich(rows)
 
     def close(self) -> None:
         self.stop_event.set()
